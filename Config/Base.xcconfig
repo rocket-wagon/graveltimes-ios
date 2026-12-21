@@ -1,4 +1,7 @@
 // Shared build settings. Signing team: copy Local.xcconfig.example to Local.xcconfig (git-ignored) and put
 // your Apple Developer Team ID in it, so `xcodegen generate` never wipes it.
 CODE_SIGN_STYLE = Automatic
+// with push (Live Activity push tokens). A free Personal Team can't sign push: Local.xcconfig sets
+// GT_ENTITLEMENTS = App/GravelTimes-free.entitlements for that case.
+GT_ENTITLEMENTS = App/GravelTimes.entitlements
 #include? "Local.xcconfig"

@@ -93,8 +93,14 @@ final class LiveActivityManager: ObservableObject {
             }
             let attrs = Attrs(rallyTitle: rally.title, rallySlug: rally.slug, slot: slot, carNumber: c.number,
                               driver: c.driver, codriver: c.codriver, carClass: c.carClass, pool: c.pool)
-            let activity = try Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil),
-                                                pushType: settings.requestPushToken ? .token : nil)
+            let content = ActivityContent(state: state, staleDate: nil)
+            let activity: Activity<Attrs>
+            do {
+                activity = try Activity.request(attributes: attrs, content: content, pushType: settings.requestPushToken ? .token : nil)
+            } catch where settings.requestPushToken {
+                // no push entitlement (a free Personal Team build): follow without a push token
+                activity = try Activity.request(attributes: attrs, content: content, pushType: nil)
+            }
             watchToken(activity)
             refresh()
             startPolling()

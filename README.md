@@ -42,6 +42,14 @@ Bundle IDs: app `com.graveltimes.app`, extension `com.graveltimes.app.LiveActivi
    prefer to, create two App IDs, `com.graveltimes.app` (enable Push Notifications) and
    `com.graveltimes.app.LiveActivity`.
 
+### No paid team in Xcode yet?
+Xcode → Settings → Accounts must list your paid team. An organization (LLC) membership only appears once
+Apple has finished verifying the enrollment, and only for an Apple ID that's a member of the team. Until
+then you can sign with the free **Personal Team**: in `Config/Local.xcconfig`, set `DEVELOPMENT_TEAM` to
+the Personal Team's ID and add `GT_ENTITLEMENTS = App/GravelTimes-free.entitlements`. That drops the push
+entitlement, which a Personal Team can't sign. Live Activities still work (updated while the app is
+open, without push tokens), but builds expire on the phone after 7 days.
+
 ## Running on your iPhone
 1. Connect the phone by cable (or the same Wi-Fi once paired). Trust the computer.
 2. On the phone: **Settings → Privacy & Security → Developer Mode → On** (it restarts).

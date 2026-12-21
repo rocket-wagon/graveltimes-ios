@@ -1,2 +1,7 @@
 // Copy to Config/Local.xcconfig (git-ignored). Team ID: developer.apple.com → Account → Membership details.
 DEVELOPMENT_TEAM = ABCDE12345
+
+// Free Personal Team (no paid membership, or it isn't visible in Xcode yet): use its Team ID above and
+// uncomment this -- no push entitlement, so it can sign; the app then doesn't request push tokens.
+// Personal Team builds expire after 7 days on the phone.
+// GT_ENTITLEMENTS = App/GravelTimes-free.entitlements
