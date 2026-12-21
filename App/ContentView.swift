@@ -29,7 +29,14 @@ struct ContentView: View {
                 LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
             }
             .onOpenURL { url in
-                if let target = settings.webURL(forDeepLink: url) { load = target }
+                // graveltimes://follow?slot=1&car=24 starts a Live Activity (tests, links from the web app)
+                if url.host == "follow", let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                   let slot = q.first(where: { $0.name == "slot" })?.value.flatMap(Int.init), (1...4).contains(slot),
+                   let car = q.first(where: { $0.name == "car" })?.value, !car.isEmpty {
+                    Task { await activities.start(slot: slot, car: car) }
+                } else if let target = settings.webURL(forDeepLink: url) {
+                    load = target
+                }
             }
     }
 

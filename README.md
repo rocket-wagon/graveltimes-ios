@@ -24,7 +24,8 @@ Companion to the web app repo, [stage-times](https://github.com/rocket-wagon/sta
 | `tools/test-core.mjs` | Tests `activity.js` with Node against a live file or the replay server. |
 
 Bundle IDs: app `com.graveltimes.app`, extension `com.graveltimes.app.LiveActivity`. URL scheme:
-`graveltimes://` (`graveltimes://r/live-1/team/24` opens that team page). iOS 17+, iPhone, portrait.
+`graveltimes://` (`graveltimes://r/live-1/team/24` opens that team page;
+`graveltimes://follow?slot=1&car=24` starts a Live Activity for car 24 in live slot 1). iOS 17+, iPhone, portrait.
 
 ## First-time setup
 1. **Install Xcode** from the Mac App Store (it's large) and open it once to finish setup. Then:
