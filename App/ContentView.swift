@@ -1,0 +1,67 @@
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var activities: LiveActivityManager
+    @State private var load: URL?
+    @State private var currentURL: URL?
+    @State private var showSheet = false
+
+    var body: some View {
+        WebView(initialURL: settings.webURL, load: $load,
+                onURLChange: { currentURL = $0 },
+                onMessage: handle)
+            .ignoresSafeArea(edges: .bottom)
+            .overlay(alignment: .bottomTrailing) {
+                Button { showSheet = true } label: {
+                    Image(systemName: activities.activities.isEmpty ? "bolt.badge.clock" : "bolt.fill")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 48, height: 48)
+                        .background(Circle().fill(Color.accentColor))
+                        .shadow(radius: 3, y: 1)
+                }
+                .accessibilityLabel("Live Activities")
+                .padding(.trailing, 16)
+                .padding(.bottom, 24)
+            }
+            .sheet(isPresented: $showSheet) {
+                LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
+            }
+            .onOpenURL { url in
+                if let target = settings.webURL(forDeepLink: url) { load = target }
+            }
+    }
+
+    /// messages from the web page (see WebView.swift)
+    private func handle(_ msg: [String: Any]) {
+        switch msg["action"] as? String {
+        case "startLiveActivity":
+            let slot = (msg["slot"] as? Int) ?? Int(msg["slot"] as? String ?? "") ?? 0
+            let car = (msg["car"] as? String) ?? (msg["car"] as? Int).map(String.init) ?? ""
+            guard (1...4).contains(slot), !car.isEmpty else { return }
+            Task { await activities.start(slot: slot, car: car) }
+        case "endLiveActivities":
+            Task { await activities.endAll() }
+        case "openLiveActivities":
+            showSheet = true
+        default:
+            break
+        }
+    }
+}
+
+/// a car to suggest, read from the page being shown: #/r/live-<slot>/team/<car>
+struct Prefill {
+    var slot: Int?
+    var car: String?
+
+    init(url: URL?) {
+        guard let frag = url?.fragment, let route = frag.split(separator: "?").first else { return }
+        let parts = route.split(separator: "/").map(String.init)
+        // ["r", "live-1", "team", "24"]
+        guard parts.count >= 2, parts[0] == "r", parts[1].hasPrefix("live-"), let n = Int(parts[1].dropFirst(5)) else { return }
+        slot = n
+        if parts.count >= 4, parts[2] == "team" { car = parts[3].removingPercentEncoding }
+    }
+}

@@ -1,0 +1,4 @@
+// Shared build settings. Signing team: copy Local.xcconfig.example to Local.xcconfig (git-ignored) and put
+// your Apple Developer Team ID in it, so `xcodegen generate` never wipes it.
+CODE_SIGN_STYLE = Automatic
+#include? "Local.xcconfig"

@@ -1,0 +1,85 @@
+// The web app (graveltimes.com) in a WKWebView, plus a small bridge so the web page can ask for a Live
+// Activity:
+//   window.GravelTimesNative            -> { liveActivities: true, version: 1 } (present only in this app)
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'startLiveActivity', slot: 1, car: '24' })
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'endLiveActivities' })
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'openLiveActivities' })   (the native sheet)
+// The web app doesn't use these yet; it can show a "Follow on Lock Screen" button when GravelTimesNative
+// is defined. Links to other sites (RallySafe map, event websites) open in Safari.
+import SwiftUI
+import WebKit
+
+struct WebView: UIViewRepresentable {
+    let initialURL: URL
+    /// set to load a URL (deep links, settings changes); cleared once loaded
+    @Binding var load: URL?
+    var onURLChange: (URL?) -> Void
+    var onMessage: ([String: Any]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let ucc = WKUserContentController()
+        ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = { liveActivities: true, version: 1 };",
+                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.add(WeakMessageHandler(context.coordinator), name: "gravelTimes")
+        let config = WKWebViewConfiguration()
+        config.userContentController = ucc
+        let wv = WKWebView(frame: .zero, configuration: config)
+        wv.navigationDelegate = context.coordinator
+        wv.uiDelegate = context.coordinator
+        wv.allowsBackForwardNavigationGestures = true
+        #if DEBUG
+        wv.isInspectable = true // Safari → Develop → <your iPhone> to debug the page
+        #endif
+        context.coordinator.urlObservation = wv.observe(\.url, options: [.new]) { [weak coordinator = context.coordinator] wv, _ in
+            coordinator?.parent.onURLChange(wv.url)
+        }
+        wv.load(URLRequest(url: initialURL))
+        return wv
+    }
+
+    func updateUIView(_ wv: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        if let url = load {
+            wv.load(URLRequest(url: url))
+            DispatchQueue.main.async { load = nil }
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        var parent: WebView
+        var urlObservation: NSKeyValueObservation?
+        init(_ parent: WebView) { self.parent = parent }
+
+        func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let body = message.body as? [String: Any] { parent.onMessage(body) }
+        }
+
+        // other sites open in Safari; the web app itself (same host) stays here
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if let url = action.request.url, action.navigationType == .linkActivated,
+               url.host != nil, url.host != webView.url?.host {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        // target="_blank" / window.open: Safari
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if let url = action.request.url { UIApplication.shared.open(url) }
+            return nil
+        }
+    }
+}
+
+/// WKUserContentController keeps its handlers alive; this breaks the cycle with the coordinator
+private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+    init(_ target: WKScriptMessageHandler) { self.target = target }
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(ucc, didReceive: message)
+    }
+}
