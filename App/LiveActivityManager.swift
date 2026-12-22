@@ -3,10 +3,11 @@
 // Updates, phase 1 (this file): the app polls the car's live file every 15 s while it's running and
 // updates the activity itself. iOS suspends the app soon after it leaves the screen, so with the app
 // closed the Lock Screen shows the last state with its "updated … ago" line.
-// Phase 2 (not built): the Cloudflare Worker, which already polls the live files and diffs them for
-// notifications, sends APNs Live Activity pushes to each activity's push token, so it updates with the
-// app closed. The tokens are already requested and shown in the app (Settings → push token) for testing
-// with APNs by hand. See README "Background updates".
+// Phase 2: each activity's push token is registered with the Cloudflare Worker (POST la/register), which
+// already polls the live files; it works out the same state (the shared activity-core.js) and sends APNs
+// Live Activity pushes, so the activity updates with the app closed, and ends it when the rally leaves its
+// slot. Ending an activity here unregisters it (la/end). Needs the push entitlement (a paid team) and an
+// APNs key on the Worker. See README "Background updates".
 import ActivityKit
 import Foundation
 
@@ -17,6 +18,8 @@ final class LiveActivityManager: ObservableObject {
     @Published private(set) var activities: [Activity<Attrs>] = []
     /// activity id -> push token (hex), when requested
     @Published private(set) var pushTokens: [String: String] = [:]
+    /// activity id -> where its token stands with the Worker ("registered", or the error)
+    @Published private(set) var tokenStatus: [String: String] = [:]
     @Published var lastError: String?
     @Published private(set) var lastPoll: Date?
 
@@ -111,7 +114,7 @@ final class LiveActivityManager: ObservableObject {
 
     func end(_ activity: Activity<Attrs>) async {
         await activity.end(nil, dismissalPolicy: .immediate)
-        tokenTasks[activity.id]?.cancel()
+        await unregister(activity)
         refresh()
     }
 
@@ -126,8 +129,50 @@ final class LiveActivityManager: ObservableObject {
                 let hex = data.map { String(format: "%02x", $0) }.joined()
                 print("Live Activity push token for #\(activity.attributes.carNumber): \(hex)")
                 self?.pushTokens[activity.id] = hex
+                await self?.register(activity, token: hex)
             }
         }
+    }
+
+    // MARK: - the Worker (background updates by push)
+
+    /// APNs sandbox for Xcode (Debug) builds, production for TestFlight / App Store (Release)
+    private static let apnsEnv: String = {
+        #if DEBUG
+        return "development"
+        #else
+        return "production"
+        #endif
+    }()
+
+    private func register(_ activity: Activity<Attrs>, token: String) async {
+        let a = activity.attributes
+        let body: [String: Any] = ["token": token, "env": Self.apnsEnv, "slot": a.slot, "car": a.carNumber, "slug": a.rallySlug]
+        do {
+            let (status, reply) = try await post("la/register", body)
+            tokenStatus[activity.id] = status == 200 ? "registered" : "not registered: \((reply["error"] as? String) ?? "HTTP \(status)")"
+        } catch {
+            tokenStatus[activity.id] = "not registered: \(error.localizedDescription)"
+        }
+    }
+
+    /// stop the Worker's pushes for an activity that ended here (it also drops tokens after 12 h)
+    private func unregister(_ activity: Activity<Attrs>) async {
+        tokenTasks[activity.id]?.cancel()
+        tokenTasks[activity.id] = nil
+        tokenStatus[activity.id] = nil
+        guard let token = pushTokens.removeValue(forKey: activity.id) else { return }
+        _ = try? await post("la/end", ["token": token])
+    }
+
+    private func post(_ path: String, _ body: [String: Any]) async throws -> (Int, [String: Any]) {
+        var req = URLRequest(url: settings.workerURL.appendingPathComponent(path), timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, res) = try await URLSession.shared.data(for: req)
+        let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        return ((res as? HTTPURLResponse)?.statusCode ?? 0, reply)
     }
 
     // MARK: - polling (while the app runs)
@@ -166,6 +211,7 @@ final class LiveActivityManager: ObservableObject {
                     // the slot emptied or holds a different rally now: the rally is over
                     guard snap.ok, snap.rally?.slug == a.attributes.rallySlug, var state = snap.state else {
                         await a.end(ActivityContent(state: a.content.state, staleDate: nil), dismissalPolicy: .default)
+                        await unregister(a)
                         continue
                     }
                     if let m = file.modified { state.updatedAt = m }

@@ -37,6 +37,9 @@ struct LiveActivitySheet: View {
                                 Text(a.content.state.overallLine(carClass: a.attributes.carClass)).font(.subheadline)
                                 if let token = manager.pushTokens[a.id] {
                                     Text("Push token: \(token)").font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                    if let st = manager.tokenStatus[a.id] {
+                                        Text("Background updates: \(st)").font(.caption2).foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                             .swipeActions { Button("End", role: .destructive) { Task { await manager.end(a) } } }
@@ -100,6 +103,7 @@ struct LiveActivitySheet: View {
                         .disabled(settings.isProduction)
                         LabeledContent("Web app", value: settings.webBase).font(.caption)
                         LabeledContent("Live files", value: settings.feedBase).font(.caption)
+                        LabeledContent("Worker", value: settings.workerBase).font(.caption)
                         Toggle("Request push tokens", isOn: $settings.requestPushToken)
                     }
                 } footer: {

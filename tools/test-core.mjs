@@ -1,4 +1,4 @@
-// Runs App/JS/model.js + activity.js the way the iPhone app does (plain scripts in one shared context,
+// Runs App/JS/model.js + activity-core.js + activity.js the way the iPhone app does (plain scripts in one shared context,
 // like JavaScriptCore) and checks activityState() against the web app's own results.
 //   node tools/test-core.mjs <live file or replay URL> [car number]
 //     e.g. node tools/test-core.mjs http://localhost:8799/live/event1.json 24
@@ -8,7 +8,7 @@ import vm from 'node:vm';
 
 const here = new URL('../App/JS/', import.meta.url);
 const ctx = vm.createContext({ console });
-for (const f of ['model.js', 'activity.js']) vm.runInContext(fs.readFileSync(new URL(f, here), 'utf8'), ctx, { filename: f });
+for (const f of ['model.js', 'activity-core.js', 'activity.js']) vm.runInContext(fs.readFileSync(new URL(f, here), 'utf8'), ctx, { filename: f });
 
 const args = process.argv.slice(2);
 const check = args[0] === '--check';
@@ -34,7 +34,7 @@ const r = ctx.prepareRally(raw, uids ? JSON.parse(uids) : [], { live: true });
 let bad = 0;
 for (const e of r.entries) {
   const s = state(e.number);
-  const inc = ctx.gtCategoryInclude(e);
+  const inc = ctx.categoryInclude(e);
   const row = r.lastStageWithTimes >= 0 ? ctx.standings(r, { include: inc }).find((x) => x.e === e) : null;
   const want = row ? [row.pos, row.classPos, row.status] : null;
   const got = s.state.overall ? [s.state.overall.pos, s.state.overall.classPos, s.state.overall.status] : null;

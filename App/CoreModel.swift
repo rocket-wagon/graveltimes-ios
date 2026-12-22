@@ -1,5 +1,5 @@
-// Runs the web app's scoring code (JS/model.js, synced from stage-times by scripts/sync-model.sh) and
-// JS/activity.js in JavaScriptCore, so the Live Activity's positions are exactly the web app's.
+// Runs the web app's scoring code (JS/model.js and JS/activity-core.js, synced from stage-times by scripts/sync-model.sh)
+// through JS/activity.js in JavaScriptCore, so the Live Activity's positions are exactly the web app's.
 // Not thread-safe: use from the main actor only (LiveActivityManager does).
 import Foundation
 import JavaScriptCore
@@ -25,7 +25,7 @@ final class CoreModel {
         guard let ctx = JSContext() else { throw CoreError.noContext }
         context = ctx
         ctx.exceptionHandler = { [weak self] _, ex in self?.lastException = ex?.toString() }
-        for name in ["model", "activity"] {
+        for name in ["model", "activity-core", "activity"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
                   let src = try? String(contentsOf: url, encoding: .utf8) else { throw CoreError.missingScript(name) }
             ctx.evaluateScript(src, withSourceURL: url)
