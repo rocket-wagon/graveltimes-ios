@@ -25,6 +25,9 @@ struct MockState {
     var gapLeader: String?
     var gapAhead: String?
     var gapBehind: String?
+    /// gaps to the cars either side in the class (P4 / P6 L4WD)
+    var classGapAhead: String?
+    var classGapBehind: String?
     var total: String?
     var stagesDone: Int
     var stageCount = 14
@@ -42,7 +45,7 @@ struct MockState {
         MockState(phase: .onStage, pos: 33, classPos: 6, gapLeader: "+21:08.4", gapAhead: "2.1", gapBehind: "5.0", stagesDone: 7,
                   last: Last(num: 7, name: "Nahwatzel Meadows", time: "28:13.0", pos: 13, classPos: 3, gapFastest: "+41.2"),
                   on: On(num: 8, name: "Dayton", length: 11.0, elapsed: 5 * 60 + 40, mi: 6.0, splitMiles: [4.1, 7.9], split: (1, 4, "+6.8"))),
-        MockState(phase: .between, pos: 28, classPos: 5, delta: 5, classDelta: 1, gapLeader: "+19:42.1", gapAhead: "3.4", gapBehind: "12.0",
+        MockState(phase: .between, pos: 28, classPos: 5, delta: 5, classDelta: 1, gapLeader: "+19:42.1", gapAhead: "3.4", gapBehind: "12.0", classGapAhead: "1.8", classGapBehind: "26.4",
                   total: "2:18:09.5", stagesDone: 8,
                   last: Last(num: 8, name: "Dayton", time: "11:02.4", pos: 4, classPos: 1, gapFastest: "+9.1"),
                   next: Next(num: 9, name: "Brooks Creek", length: 8.2, startsIn: 52 * 60), updatedAgo: 90),
@@ -459,9 +462,14 @@ private struct HeaderD: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Badge()
+            // no rally name: one tracked car, the rally is known (it's in the footer before the start). On a stage
+            // and between stages the line under the crew takes the footer's job (the big position sets the
+            // header's height anyway), so those cards fit the Lock Screen's 160 pt
             VStack(alignment: .leading, spacing: 0) {
                 Text(crewShort).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(MockState.car.rally).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if s.phase == .onStage || s.phase == .between {
+                    Text("\(s.stagesDone) of \(s.stageCount) stages · \(ago(s.updatedAgo))").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer(minLength: 6)
             if s.phase != .preStart {
@@ -489,10 +497,55 @@ private struct HeaderD: View {
     }
 }
 
+/// how the between-stages card shows gaps: D = overall neighbours only; E = class gaps with the overall ones
+/// under them in the same cells; F = a small table, class row first
+enum GapStyle { case overall, cells, table }
+
 private struct HeroD: View {
     let s: MockState
+    var gaps: GapStyle = .overall
     var body: some View {
         switch s.phase {
+        case .between where gaps == .cells:
+            let l = s.last!, n = s.next!
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 0) {
+                    gap2(s.classGapAhead, "to P\(s.classPos! - 1) \(MockState.car.cls)", s.gapAhead, "to P\(s.pos! - 1)", down)
+                    Divider().frame(height: 40).overlay(.white.opacity(0.3))
+                    VStack(spacing: 1) {
+                        Text(l.time).font(.title3.weight(.bold)).monospacedDigit()
+                        Text("SS\(l.num) · \(ord(l.classPos)) \(MockState.car.cls)").font(.caption2).foregroundStyle(.secondary)
+                        Text("\(ord(l.pos)) overall · \(l.gapFastest ?? "")").font(.caption2).foregroundStyle(.white.opacity(0.5)).monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity)
+                    Divider().frame(height: 40).overlay(.white.opacity(0.3))
+                    gap2(s.classGapBehind, "over P\(s.classPos! + 1) \(MockState.car.cls)", s.gapBehind, "over P\(s.pos! + 1)", up)
+                }
+                Text("Next: SS\(n.num) \(n.name) · \(n.length, specifier: "%.1f") mi · in \(mmss(n.startsIn))")
+                    .font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+            }
+        case .between where gaps == .table:
+            let l = s.last!
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("SS\(l.num) \(l.name)").font(.subheadline.weight(.semibold))
+                    Text(l.time).font(.subheadline.weight(.bold)).monospacedDigit()
+                    Spacer(minLength: 4)
+                    Text("\(ord(l.classPos)) \(MockState.car.cls) · \(ord(l.pos)) overall").font(.caption).foregroundStyle(.secondary)
+                }
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
+                    GridRow {
+                        Text(MockState.car.cls).font(.caption.weight(.bold))
+                        cellT("P\(s.classPos! - 1)", s.classGapAhead, down, bold: true)
+                        cellT("P\(s.classPos! + 1)", s.classGapBehind, up, bold: true)
+                    }
+                    GridRow {
+                        Text("Overall").font(.caption).foregroundStyle(.secondary)
+                        cellT("P\(s.pos! - 1)", s.gapAhead, down.opacity(0.75), bold: false)
+                        cellT("P\(s.pos! + 1)", s.gapBehind, up.opacity(0.75), bold: false)
+                    }
+                }
+            }
         case .between:
             // B's row: the car ahead, this stage's time, the car behind
             let l = s.last!, n = s.next!
@@ -528,6 +581,22 @@ private struct HeroD: View {
             LockC(s: s).hero
         }
     }
+    /// class gap (bold) over the overall gap (small)
+    func gap2(_ cv: String?, _ cl: String, _ ov: String?, _ ol: String, _ c: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(cv.map { "\($0)s" } ?? "–").font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(c)
+            Text(cl).font(.caption2).foregroundStyle(.secondary)
+            Text("\(ov.map { "\($0)s" } ?? "–") \(ol)").font(.caption2).foregroundStyle(.white.opacity(0.5)).monospacedDigit()
+        }
+        .frame(maxWidth: .infinity)
+    }
+    /// table cell: "P4  1.8s"
+    func cellT(_ pos: String, _ v: String?, _ c: Color, bold: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(pos).font(.caption).foregroundStyle(.secondary)
+            Text(v.map { "\($0)s" } ?? "–").font(bold ? .subheadline.weight(.bold) : .caption.weight(.semibold)).monospacedDigit().foregroundStyle(c)
+        }
+    }
     func gap(_ v: String, _ label: String, _ c: Color) -> some View {
         VStack(spacing: 1) {
             Text(v).font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(c)
@@ -539,24 +608,32 @@ private struct HeroD: View {
 
 private struct LockD: View {
     let s: MockState
+    var gaps: GapStyle = .overall
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HeaderD(s: s)
-            HeroD(s: s)
-            HStack {
-                Text(footer).lineLimit(1)
-                Spacer(minLength: 6)
-                Text(ago(s.updatedAgo))
+        VStack(alignment: .leading, spacing: 6) {
+            HeaderD(s: s, big: 28)
+            HeroD(s: s, gaps: gaps)
+            if s.phase == .between && gaps == .table {
+                Text(footer).font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+            } else if s.phase != .onStage && s.phase != .between {
+                HStack {
+                    Text(footer).lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text(ago(s.updatedAgo))
+                }
+                .font(.caption2).foregroundStyle(.secondary)
             }
-            .font(.caption2).foregroundStyle(.secondary)
         }
-        .padding(14)
+        .padding(.horizontal, 14).padding(.vertical, 11)
     }
     var footer: String {
         switch s.phase {
-        case .preStart: return "\(MockState.car.cls) · \(s.stageCount) stages"
+        case .preStart: return "\(MockState.car.rally) · \(MockState.car.cls) · \(s.stageCount) stages"
         case .retired: return "Was P\(s.classPos!) \(MockState.car.cls), P\(s.pos!) overall after SS\(s.stagesDone)"
         case .finished: return "\(s.stagesDone) of \(s.stageCount) stages"
+        case .between where gaps == .table:
+            let n = s.next!
+            return "Next: SS\(n.num) \(n.name) · \(String(format: "%.1f", n.length)) mi · in \(mmss(n.startsIn))"
         default: return "\(s.stagesDone) of \(s.stageCount) stages" + (s.gapLeader.map { " · \($0) to leader" } ?? "")
         }
     }
@@ -564,6 +641,7 @@ private struct LockD: View {
 
 private struct IslandD {
     let s: MockState
+    var gaps: GapStyle = .overall
     var compact: some View {
         CompactIsland {
             IslandC(s: s).compact_leading
@@ -583,7 +661,7 @@ private struct IslandD {
     var expanded: some View {
         ExpandedIsland {
             HeaderD(s: s, big: 24)
-            HeroD(s: s)
+            HeroD(s: s, gaps: gaps)
         }
     }
 }
@@ -596,8 +674,17 @@ private struct LockFrame<Content: View>: View {
         content
             .foregroundStyle(.white)
             .frame(width: 370, alignment: .leading)
-            .frame(maxHeight: 160)
             .background(RoundedRectangle(cornerRadius: 22).fill(Color.black.opacity(0.75)))
+            .overlay(alignment: .bottomTrailing) {
+                // iOS limits the Lock Screen card to 160 pt: label each card's height, red when over
+                GeometryReader { g in
+                    Text("\(Int(g.size.height.rounded())) pt").font(.system(size: 9, weight: .bold)).monospacedDigit()
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(Capsule().fill(g.size.height > 160 ? Color.red : Color.white.opacity(0.25)))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .offset(y: 14)
+                }
+            }
             .environment(\.colorScheme, .dark)
     }
 }
@@ -635,7 +722,7 @@ private struct ExpandedIsland<Content: View>: View {
 // MARK: - the gallery
 
 enum GalleryVariant: String, CaseIterable, Identifiable {
-    case A, B, C, D
+    case A, B, C, D, E, F
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -643,6 +730,8 @@ enum GalleryVariant: String, CaseIterable, Identifiable {
         case .B: return "B · Standings first"
         case .C: return "C · Stage first"
         case .D: return "D · Hybrid (C + B)"
+        case .E: return "E · D + class & overall gaps (cells)"
+        case .F: return "F · D + class & overall gaps (table)"
         }
     }
 }
@@ -659,6 +748,8 @@ struct GalleryRow: View {
             case .B: LockFrame { LockB(s: s) }; IslandB(s: s).compact; IslandB(s: s).expanded
             case .C: LockFrame { LockC(s: s) }; IslandC(s: s).compact; IslandC(s: s).expanded
             case .D: LockFrame { LockD(s: s) }; IslandD(s: s).compact; IslandD(s: s).expanded
+            case .E: LockFrame { LockD(s: s, gaps: .cells) }; IslandD(s: s, gaps: .cells).compact; IslandD(s: s, gaps: .cells).expanded
+            case .F: LockFrame { LockD(s: s, gaps: .table) }; IslandD(s: s, gaps: .table).compact; IslandD(s: s, gaps: .table).expanded
             }
         }
     }
