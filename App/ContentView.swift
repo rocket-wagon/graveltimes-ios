@@ -6,6 +6,9 @@ struct ContentView: View {
     @State private var load: URL?
     @State private var currentURL: URL?
     @State private var showSheet = false
+    #if DEBUG
+    @State private var gallery: GalleryVariant?
+    #endif
 
     var body: some View {
         WebView(initialURL: settings.webURL, load: $load,
@@ -28,7 +31,22 @@ struct ContentView: View {
             .sheet(isPresented: $showSheet) {
                 LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
             }
+            #if DEBUG
+            .fullScreenCover(item: $gallery) { v in
+                DesignGallery(variant: v).overlay(alignment: .topTrailing) {
+                    Button("Done") { gallery = nil }.padding(.trailing).padding(.top, 2).tint(.white)
+                }
+            }
+            #endif
             .onOpenURL { url in
+                #if DEBUG
+                // graveltimes://gallery?v=B: the Live Activity design gallery (DesignGallery.swift)
+                if url.host == "gallery" {
+                    let v = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
+                    gallery = v.flatMap(GalleryVariant.init(rawValue:)) ?? .A
+                    return
+                }
+                #endif
                 // graveltimes://follow?slot=1&car=24 starts a Live Activity (tests, links from the web app)
                 if url.host == "follow", let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
                    let slot = q.first(where: { $0.name == "slot" })?.value.flatMap(Int.init), (1...4).contains(slot),
