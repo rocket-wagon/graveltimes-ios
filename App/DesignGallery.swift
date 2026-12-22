@@ -465,16 +465,22 @@ private struct HeaderD: View {
             }
             Spacer(minLength: 6)
             if s.phase != .preStart {
+                // class position is the big one (the class name beside it, so it isn't read as overall);
+                // overall is the small line under it
                 VStack(alignment: .trailing, spacing: -2) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Delta(n: s.delta)
-                        Text(s.phase == .retired ? "OUT" : "P\(s.pos!)").font(.system(size: big, weight: .heavy)).monospacedDigit()
-                            .foregroundStyle(s.phase == .retired ? down : .white)
+                        if s.phase == .retired {
+                            Text("OUT").font(.system(size: big, weight: .heavy)).foregroundStyle(down)
+                        } else {
+                            Delta(n: s.classDelta)
+                            Text(MockState.car.cls).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                            Text("P\(s.classPos!)").font(.system(size: big, weight: .heavy)).monospacedDigit()
+                        }
                     }
-                    if s.phase != .retired, let c = s.classPos {
+                    if s.phase != .retired, let p = s.pos {
                         HStack(spacing: 3) {
-                            Delta(n: s.classDelta, font: .caption2.weight(.bold))
-                            Text("P\(c) \(MockState.car.cls)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Delta(n: s.delta, font: .caption2.weight(.bold))
+                            Text("P\(p) overall").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -549,7 +555,8 @@ private struct LockD: View {
     var footer: String {
         switch s.phase {
         case .preStart: return "\(MockState.car.cls) · \(s.stageCount) stages"
-        case .retired: return "Was P\(s.pos!) after SS\(s.stagesDone)"
+        case .retired: return "Was P\(s.classPos!) \(MockState.car.cls), P\(s.pos!) overall after SS\(s.stagesDone)"
+        case .finished: return "\(s.stagesDone) of \(s.stageCount) stages"
         default: return "\(s.stagesDone) of \(s.stageCount) stages" + (s.gapLeader.map { " · \($0) to leader" } ?? "")
         }
     }
@@ -566,8 +573,8 @@ private struct IslandD {
                 case .onStage: Text(mmss(s.on!.elapsed)).foregroundStyle(accent)
                 case .preStart: Text(mmss(s.next!.startsIn))
                 case .retired: Text("OUT").foregroundStyle(down)
-                default:
-                    HStack(spacing: 2) { Text("P\(s.pos!)"); Delta(n: s.delta, font: .system(size: 9, weight: .bold)) }
+                default: // class position, as in the header
+                    HStack(spacing: 2) { Text("P\(s.classPos!)"); Delta(n: s.classDelta, font: .system(size: 9, weight: .bold)) }
                 }
             }
             .font(.caption.weight(.semibold)).monospacedDigit()
