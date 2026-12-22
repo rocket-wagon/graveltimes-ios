@@ -418,14 +418,7 @@ private struct LockC: View {
 private struct IslandC {
     let s: MockState
     var compact: some View {
-        CompactIsland {
-            ZStack {
-                Circle().stroke(.white.opacity(0.2), lineWidth: 3)
-                Circle().trim(from: 0, to: progress).stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                Text(MockState.car.number).font(.system(size: 9, weight: .heavy))
-            }
-            .frame(width: 24, height: 24)
-        } trailing: {
+        CompactIsland { compact_leading } trailing: {
             Group {
                 switch s.phase {
                 case .onStage: Text(mmss(s.on!.elapsed)).foregroundStyle(accent)
@@ -437,6 +430,15 @@ private struct IslandC {
             .font(.caption.weight(.semibold)).monospacedDigit()
         }
     }
+    /// the car number inside a ring: stage progress on a stage, rally progress otherwise
+    var compact_leading: some View {
+            ZStack {
+                Circle().stroke(.white.opacity(0.2), lineWidth: 3)
+                Circle().trim(from: 0, to: progress).stroke(accent, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+                Text(MockState.car.number).font(.system(size: 9, weight: .heavy))
+            }
+            .frame(width: 24, height: 24)
+    }
     /// on a stage: how far along it; otherwise: how far through the rally
     var progress: Double {
         if let on = s.on, let mi = on.mi { return mi / on.length }
@@ -444,6 +446,138 @@ private struct IslandC {
     }
     var expanded: some View {
         ExpandedIsland { LockC(s: s).hero }
+    }
+}
+
+// MARK: - variant D: hybrid -- C's stage-first main element, B's position (with change) and neighbour gaps
+
+private let crewShort = "Jacobsohn / Chuong" // last names: the full crew doesn't fit beside a big position
+
+private struct HeaderD: View {
+    let s: MockState
+    var big: CGFloat = 30
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Badge()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(crewShort).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(MockState.car.rally).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if s.phase != .preStart {
+                VStack(alignment: .trailing, spacing: -2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Delta(n: s.delta)
+                        Text(s.phase == .retired ? "OUT" : "P\(s.pos!)").font(.system(size: big, weight: .heavy)).monospacedDigit()
+                            .foregroundStyle(s.phase == .retired ? down : .white)
+                    }
+                    if s.phase != .retired, let c = s.classPos {
+                        HStack(spacing: 3) {
+                            Delta(n: s.classDelta, font: .caption2.weight(.bold))
+                            Text("P\(c) \(MockState.car.cls)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct HeroD: View {
+    let s: MockState
+    var body: some View {
+        switch s.phase {
+        case .between:
+            // B's row: the car ahead, this stage's time, the car behind
+            let l = s.last!, n = s.next!
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 0) {
+                    gap(s.gapAhead.map { "\($0)s" } ?? "–", "to P\(s.pos! - 1)", down)
+                    Divider().frame(height: 28).overlay(.white.opacity(0.3))
+                    VStack(spacing: 1) {
+                        Text(l.time).font(.title3.weight(.bold)).monospacedDigit()
+                        Text("SS\(l.num) · \(ord(l.pos)) · \(l.gapFastest ?? "")").font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity)
+                    Divider().frame(height: 28).overlay(.white.opacity(0.3))
+                    gap(s.gapBehind.map { "\($0)s" } ?? "–", "over P\(s.pos! + 1)", up)
+                }
+                Text("Next: SS\(n.num) \(n.name) · \(n.length, specifier: "%.1f") mi · in \(mmss(n.startsIn))")
+                    .font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+            }
+        case .finished:
+            // the header already has the positions: say something new
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Finished · final time").font(.caption).foregroundStyle(.secondary)
+                    Text(s.total ?? "").font(.system(size: 26, weight: .bold)).monospacedDigit()
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(s.gapLeader ?? "").font(.subheadline.weight(.semibold)).monospacedDigit()
+                    Text("to the winner").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        default:
+            LockC(s: s).hero
+        }
+    }
+    func gap(_ v: String, _ label: String, _ c: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(v).font(.subheadline.weight(.bold)).monospacedDigit().foregroundStyle(c)
+            Text(label).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct LockD: View {
+    let s: MockState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HeaderD(s: s)
+            HeroD(s: s)
+            HStack {
+                Text(footer).lineLimit(1)
+                Spacer(minLength: 6)
+                Text(ago(s.updatedAgo))
+            }
+            .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(14)
+    }
+    var footer: String {
+        switch s.phase {
+        case .preStart: return "\(MockState.car.cls) · \(s.stageCount) stages"
+        case .retired: return "Was P\(s.pos!) after SS\(s.stagesDone)"
+        default: return "\(s.stagesDone) of \(s.stageCount) stages" + (s.gapLeader.map { " · \($0) to leader" } ?? "")
+        }
+    }
+}
+
+private struct IslandD {
+    let s: MockState
+    var compact: some View {
+        CompactIsland {
+            IslandC(s: s).compact_leading
+        } trailing: {
+            Group {
+                switch s.phase {
+                case .onStage: Text(mmss(s.on!.elapsed)).foregroundStyle(accent)
+                case .preStart: Text(mmss(s.next!.startsIn))
+                case .retired: Text("OUT").foregroundStyle(down)
+                default:
+                    HStack(spacing: 2) { Text("P\(s.pos!)"); Delta(n: s.delta, font: .system(size: 9, weight: .bold)) }
+                }
+            }
+            .font(.caption.weight(.semibold)).monospacedDigit()
+        }
+    }
+    var expanded: some View {
+        ExpandedIsland {
+            HeaderD(s: s, big: 24)
+            HeroD(s: s)
+        }
     }
 }
 
@@ -494,13 +628,14 @@ private struct ExpandedIsland<Content: View>: View {
 // MARK: - the gallery
 
 enum GalleryVariant: String, CaseIterable, Identifiable {
-    case A, B, C
+    case A, B, C, D
     var id: String { rawValue }
     var title: String {
         switch self {
         case .A: return "A · Today"
         case .B: return "B · Standings first"
         case .C: return "C · Stage first"
+        case .D: return "D · Hybrid (C + B)"
         }
     }
 }
@@ -516,6 +651,7 @@ struct GalleryRow: View {
             case .A: LockFrame { LockA(s: s) }; IslandA(s: s).compact; IslandA(s: s).expanded
             case .B: LockFrame { LockB(s: s) }; IslandB(s: s).compact; IslandB(s: s).expanded
             case .C: LockFrame { LockC(s: s) }; IslandC(s: s).compact; IslandC(s: s).expanded
+            case .D: LockFrame { LockD(s: s) }; IslandD(s: s).compact; IslandD(s: s).expanded
             }
         }
     }
