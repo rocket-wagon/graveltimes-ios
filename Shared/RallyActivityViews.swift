@@ -179,11 +179,13 @@ struct Hero: View {
                     Spacer(minLength: 4)
                     Text(l.red ? "DNF on stage" : rankLine(l)).font(.caption).foregroundStyle(l.red ? lost : .secondary).lineLimit(1).layoutPriority(1)
                 }
-                // the gap table: the class row first
+                // the gap table (class row first), and on the right the gap to the class leader
                 if let o = state.overall {
-                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
+                    HStack(alignment: .center, spacing: 8) {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 2) {
                         GridRow {
-                            Text(attrs.carClass).font(.caption.weight(.bold))
+                            // a long class name shrinks rather than pushing the gaps onto two lines
+                            Text(attrs.carClass).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: 58, alignment: .leading)
                             GapCell(n: o.classAhead, classPos: true, color: lost, bold: true)
                             GapCell(n: o.classBehind, classPos: true, color: gained, bold: true)
                         }
@@ -192,6 +194,9 @@ struct Hero: View {
                             GapCell(n: o.ahead, classPos: false, color: lost.opacity(0.75), bold: false)
                             GapCell(n: o.behind, classPos: false, color: gained.opacity(0.75), bold: false)
                         }
+                    }
+                    Spacer(minLength: 0)
+                    ClassLeaderGap(o: o, carClass: attrs.carClass)
                     }
                 }
             }
@@ -231,6 +236,34 @@ struct Hero: View {
     }
 }
 
+/// between stages, beside the gap table: "+1:29.0 / to P1 O2WD", or "Leading / O2WD" for the class leader.
+/// Two lines, the table's height, so the card doesn't grow
+private struct ClassLeaderGap: View {
+    let o: State.Overall
+    let carClass: String
+    var body: some View {
+        if o.classPos == 1 || o.gapClassLeader != nil {
+            // the full "to P1 O2WD" when it fits, else just "to P1" (a long class name in a big field)
+            ViewThatFits(in: .horizontal) {
+                lines(label: o.classPos == 1 ? carClass : "to P1 \(carClass)")
+                lines(label: o.classPos == 1 ? "" : "to P1")
+            }
+        }
+    }
+    func lines(label: String) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if o.classPos == 1 {
+                Text("Leading").font(.subheadline.weight(.bold)).foregroundStyle(gained)
+            } else if let g = o.gapClassLeader {
+                Text("+\(g)").font(.subheadline.weight(.bold)).monospacedDigit()
+            }
+            if !label.isEmpty { Text(label).font(.caption).foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
 /// "P4  1.8s" in the gap table ("–" when there's no car there, or it hasn't done the same stages)
 private struct GapCell: View {
     let n: State.Neighbour?
@@ -238,7 +271,7 @@ private struct GapCell: View {
     let color: Color
     let bold: Bool
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             if let n {
                 Text("P\(classPos ? n.classPos : n.pos)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 Text(n.gap).font(bold ? .subheadline.weight(.bold) : .caption.weight(.semibold)).monospacedDigit().foregroundStyle(color)
@@ -246,6 +279,8 @@ private struct GapCell: View {
                 Text("–").font(.caption).foregroundStyle(.secondary)
             }
         }
+        .lineLimit(1)
+        .fixedSize() // never wrap a gap onto two lines
     }
 }
 
