@@ -23,6 +23,10 @@ struct GravelTimesActivityAttributes: ActivityAttributes {
         var next: NextStage?
         var retired: Retired?
         var stagesDone: Int
+        /// stages in the rally (cancelled ones left out)
+        var stageCount: Int?
+        /// every stage done: show the final result
+        var finished: Bool?
         /// when the source last changed the live file
         var updatedAt: Date
 
@@ -34,6 +38,23 @@ struct GravelTimesActivityAttributes: ActivityAttributes {
             var classPos: Int?
             /// red on the source: RAR / DNF on the stage
             var red: Bool
+            /// to the fastest time on the stage, "+9.1" (nil for the fastest)
+            var gap: String?
+        }
+
+        /// a car either side in the standings, and the gap to it ("1.8s", "1:02.3")
+        struct Neighbour: Codable, Hashable {
+            var pos: Int
+            var classPos: Int
+            var gap: String
+        }
+
+        struct Split: Codable, Hashable {
+            /// split number on the stage, from 1
+            var n: Int
+            var pos: Int
+            /// to the fastest at that split, "+6.8"; nil for the fastest
+            var gap: String?
         }
 
         struct Overall: Codable, Hashable {
@@ -45,6 +66,15 @@ struct GravelTimesActivityAttributes: ActivityAttributes {
             var gapLeader: String?
             /// standings are after this stage number
             var through: Int
+            var gapClassLeader: String?
+            /// positions gained (+) or lost (−) on the latest stage
+            var delta: Int?
+            var classDelta: Int?
+            /// the cars either side overall and in the class (nil unless both have the same stages done)
+            var ahead: Neighbour?
+            var behind: Neighbour?
+            var classAhead: Neighbour?
+            var classBehind: Neighbour?
         }
 
         struct OnStage: Codable, Hashable {
@@ -53,11 +83,19 @@ struct GravelTimesActivityAttributes: ActivityAttributes {
             var length: Double
             var startedAt: Date?
             var mi: Double?
+            /// start + the stage at the car's average pace so far: the progress bar fills on its own until then
+            var expectedEnd: Date?
+            /// tracker speed so far
+            var mph: Double?
+            var splitMiles: [Double]?
+            /// the car's latest split on this stage
+            var split: Split?
         }
 
         struct NextStage: Codable, Hashable {
             var num: Int
             var name: String
+            var length: Double?
             var firstCar: Date?
         }
 

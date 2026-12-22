@@ -57,6 +57,42 @@ struct MockState {
     ]
 }
 
+// MARK: - the mock as a real ContentState (for the production views)
+
+extension MockState {
+    static let attributes = GravelTimesActivityAttributes(rallyTitle: car.rally, rallySlug: "olympus_rally_2026", slot: 1, carNumber: car.number,
+                                                          driver: "Gabe Jacobsohn", codriver: "Ben Chuong", carClass: car.cls, pool: "Regional")
+
+    var contentState: GravelTimesActivityAttributes.ContentState {
+        typealias CS = GravelTimesActivityAttributes.ContentState
+        let now = Date.now
+        let secs = { (g: String?) in g.map { "\($0)s" } }
+        var overall: CS.Overall?
+        if let pos {
+            overall = CS.Overall(pos: pos, classPos: classPos, status: phase == .retired ? "out" : phase == .onStage ? "pending" : "ok",
+                                 total: total, gapLeader: gapLeader, through: stagesDone,
+                                 gapClassLeader: phase == .finished ? "3:12.6" : nil, delta: delta, classDelta: classDelta,
+                                 ahead: secs(gapAhead).map { .init(pos: pos - 1, classPos: 0, gap: $0) },
+                                 behind: secs(gapBehind).map { .init(pos: pos + 1, classPos: 0, gap: $0) },
+                                 classAhead: secs(classGapAhead).map { .init(pos: 0, classPos: (classPos ?? 1) - 1, gap: $0) },
+                                 classBehind: secs(classGapBehind).map { .init(pos: 0, classPos: (classPos ?? 0) + 1, gap: $0) })
+        }
+        let onStage = on.map { o -> CS.OnStage in
+            let start = now.addingTimeInterval(-o.elapsed)
+            return CS.OnStage(num: o.num, name: o.name, length: o.length, startedAt: start, mi: o.mi,
+                              expectedEnd: start.addingTimeInterval(o.length / 62 * 3600),
+                              mph: o.mi.map { $0 / (o.elapsed / 3600) }, splitMiles: o.splitMiles,
+                              split: o.split.map { .init(n: $0.n, pos: $0.pos, gap: $0.gap) })
+        }
+        return CS(lastStage: last.map { .init(num: $0.num, name: $0.name, time: $0.time, pos: $0.pos, classPos: $0.classPos, red: false, gap: $0.gapFastest) },
+                  overall: overall, onStage: onStage,
+                  next: next.map { .init(num: $0.num, name: $0.name, length: $0.length, firstCar: now.addingTimeInterval($0.startsIn)) },
+                  retired: retired.map { .init(stage: $0.stage, reason: $0.reason) },
+                  stagesDone: stagesDone, stageCount: stageCount, finished: phase == .finished,
+                  updatedAt: now.addingTimeInterval(-updatedAgo))
+    }
+}
+
 // MARK: - pieces shared by the variants
 
 private let accent = Color(red: 0x2a / 255, green: 0x78 / 255, blue: 0xd6 / 255)
@@ -722,7 +758,7 @@ private struct ExpandedIsland<Content: View>: View {
 // MARK: - the gallery
 
 enum GalleryVariant: String, CaseIterable, Identifiable {
-    case A, B, C, D, E, F
+    case A, B, C, D, E, F, live
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -732,6 +768,7 @@ enum GalleryVariant: String, CaseIterable, Identifiable {
         case .D: return "D · Hybrid (C + B)"
         case .E: return "E · D + class & overall gaps (cells)"
         case .F: return "F · D + class & overall gaps (table)"
+        case .live: return "Live · the real views (F)"
         }
     }
 }
@@ -750,6 +787,21 @@ struct GalleryRow: View {
             case .D: LockFrame { LockD(s: s) }; IslandD(s: s).compact; IslandD(s: s).expanded
             case .E: LockFrame { LockD(s: s, gaps: .cells) }; IslandD(s: s, gaps: .cells).compact; IslandD(s: s, gaps: .cells).expanded
             case .F: LockFrame { LockD(s: s, gaps: .table) }; IslandD(s: s, gaps: .table).compact; IslandD(s: s, gaps: .table).expanded
+            case .live:
+                // the production views (Shared/RallyActivityViews.swift), fed this phase as a real ContentState
+                let a = MockState.attributes, cs = s.contentState
+                LockFrame { LockScreenView(attrs: a, state: cs, stale: false) }
+                CompactIsland { ProgressRing(state: cs, number: a.carNumber) } trailing: { CompactTrailing(state: cs) }
+                ExpandedIsland {
+                    HStack {
+                        CarBadge(number: a.carNumber)
+                        Spacer(minLength: 4)
+                        Text(a.crewShort).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if cs.phase != .preStart { Positions(attrs: a, state: cs, big: 22) }
+                    }
+                    Hero(attrs: a, state: cs)
+                }
             }
         }
     }
