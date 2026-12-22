@@ -49,6 +49,15 @@ struct LiveActivitySheet: View {
                 }
 
                 Section {
+                    Toggle("Start for followed competitors", isOn: $settings.autoStart)
+                        .onChange(of: settings.autoStart) { manager.autoStartChanged() }
+                } footer: {
+                    Text(settings.followedUids.isEmpty
+                         ? "Follow competitors with ☆ in Gravel Times. Their Live Activity then starts by itself each rally day, with an alert when a stage time comes in."
+                         : "\(settings.followedUids.count) followed. Their Live Activity starts by itself each rally day (up to 2 cars per rally), with an alert when a stage time comes in.")
+                }
+
+                Section {
                     if loading {
                         ProgressView()
                     } else if rallies.isEmpty {
@@ -105,6 +114,9 @@ struct LiveActivitySheet: View {
                         LabeledContent("Live files", value: settings.feedBase).font(.caption)
                         LabeledContent("Worker", value: settings.workerBase).font(.caption)
                         Toggle("Request push tokens", isOn: $settings.requestPushToken)
+                        if let st = manager.startStatus {
+                            LabeledContent("Auto-start", value: st).font(.caption)
+                        }
                     }
                 } footer: {
                     Text("For testing: run the stage-times replay server and `node server.js --live` on your computer (README → Testing with a replay).")

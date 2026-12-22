@@ -70,6 +70,10 @@ struct ContentView: View {
             Task { await activities.endAll() }
         case "openLiveActivities":
             showSheet = true
+        case "follows":
+            // the page's followed competitors (on load and on every change): auto-started Live Activities
+            let uids = (msg["uids"] as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? NSNumber)?.intValue }
+            activities.setFollows(uids)
         default:
             break
         }

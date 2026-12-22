@@ -20,6 +20,9 @@ final class LiveActivityManager: ObservableObject {
     @Published private(set) var pushTokens: [String: String] = [:]
     /// activity id -> where its token stands with the Worker ("registered", or the error)
     @Published private(set) var tokenStatus: [String: String] = [:]
+    /// this device's push-to-start token (hex) and where it stands with the Worker
+    @Published private(set) var startToken: String?
+    @Published private(set) var startStatus: String?
     @Published var lastError: String?
     @Published private(set) var lastPoll: Date?
 
@@ -34,6 +37,51 @@ final class LiveActivityManager: ObservableObject {
         feed = LiveFeed(base: settings.feedURL)
         refresh()
         for a in activities { watchToken(a) }
+        // activities started by the Worker's push arrive here (iOS wakes the app for it): register their
+        // update tokens like any other
+        Task { [weak self] in
+            for await activity in Activity<Attrs>.activityUpdates {
+                self?.refresh()
+                self?.watchToken(activity)
+            }
+        }
+        if #available(iOS 17.2, *) {
+            Task { [weak self] in
+                for await data in Activity<Attrs>.pushToStartTokenUpdates {
+                    self?.startToken = data.map { String(format: "%02x", $0) }.joined()
+                    await self?.registerStartToken()
+                }
+            }
+        }
+    }
+
+    // MARK: - starting by push (followed competitors)
+
+    /// the web page's follows changed (or were reported on load)
+    func setFollows(_ uids: [Int]) {
+        let sorted = Array(Set(uids)).sorted()
+        guard sorted != settings.followedUids else { return }
+        settings.followedUids = sorted
+        Task { await registerStartToken() }
+    }
+
+    /// the auto-start switch moved
+    func autoStartChanged() { Task { await registerStartToken() } }
+
+    /// tell the Worker which competitors to start Live Activities for on this device (none = stop)
+    func registerStartToken() async {
+        guard let token = startToken else { startStatus = "no start token yet (needs iOS 17.2 and the push entitlement)"; return }
+        let uids = settings.autoStart ? settings.followedUids : []
+        do {
+            let (status, reply) = try await post("la/start-token", ["token": token, "env": Self.apnsEnv, "uids": uids])
+            if status == 200 {
+                startStatus = uids.isEmpty ? "off" : "on for \(uids.count) followed"
+            } else {
+                startStatus = "not registered: \((reply["error"] as? String) ?? "HTTP \(status)")"
+            }
+        } catch {
+            startStatus = "not registered: \(error.localizedDescription)"
+        }
     }
 
     var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
@@ -124,6 +172,14 @@ final class LiveActivityManager: ObservableObject {
 
     private func watchToken(_ activity: Activity<Attrs>) {
         guard tokenTasks[activity.id] == nil else { return }
+        // dismissed from the Lock Screen (or ended by iOS): stop the Worker's pushes for it
+        Task { [weak self] in
+            for await state in activity.activityStateUpdates where state == .dismissed || state == .ended {
+                await self?.unregister(activity)
+                self?.refresh()
+                break
+            }
+        }
         tokenTasks[activity.id] = Task { [weak self] in
             for await data in activity.pushTokenUpdates {
                 let hex = data.map { String(format: "%02x", $0) }.joined()
