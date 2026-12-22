@@ -65,7 +65,10 @@ private struct Header: View {
                 Text(attrs.crewShort).font(.subheadline.weight(.semibold)).lineLimit(1)
                 // on a stage and between stages this line does the footer's job, so those cards fit in 160 pt
                 if state.phase == .onStage || state.phase == .between {
-                    Updated(prefix: state.stageCount.map { "\(state.stagesDone) of \($0) stages · " } ?? "", state: state, stale: stale)
+                    // on a stage the positions are its standing after its own last stage: say so here
+                    let pending = state.overall?.status == "pending"
+                    Updated(prefix: pending ? "Standing after SS\(state.overall!.through) · "
+                                            : state.stageCount.map { "\(state.stagesDone) of \($0) stages · " } ?? "", state: state, stale: stale)
                 }
             }
             Spacer(minLength: 6)
@@ -138,7 +141,7 @@ struct Hero: View {
         if let on = state.onStage {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("SS\(on.num) \(on.name)").font(.headline).lineLimit(1)
+                    Text("SS\(on.num) \(on.name)").font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 6)
                     if let start = on.startedAt {
                         Text(start, style: .timer).font(.system(size: 28, weight: .bold)).monospacedDigit()
@@ -169,11 +172,12 @@ struct Hero: View {
         if let l = state.lastStage {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // the stage name gives way first: the time and the ranks matter more
                     Text("SS\(l.num) \(l.name)").font(.subheadline.weight(.semibold)).lineLimit(1)
                     Text(l.time).font(.subheadline.weight(.bold)).monospacedDigit()
-                        .foregroundStyle(l.red ? lost : .white)
+                        .foregroundStyle(l.red ? lost : .white).layoutPriority(2)
                     Spacer(minLength: 4)
-                    Text(l.red ? "DNF on stage" : rankLine(l)).font(.caption).foregroundStyle(l.red ? lost : .secondary).lineLimit(1)
+                    Text(l.red ? "DNF on stage" : rankLine(l)).font(.caption).foregroundStyle(l.red ? lost : .secondary).lineLimit(1).layoutPriority(1)
                 }
                 // the gap table: the class row first
                 if let o = state.overall {

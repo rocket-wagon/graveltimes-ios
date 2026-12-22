@@ -57,6 +57,65 @@ struct MockState {
     ]
 }
 
+// MARK: - real states captured from a replay
+
+/// one phase of a real car, as activity.js produced it during a replay (stage-times: a capture script writes
+/// [{label, capturedAt, snapshot}] to the app's Documents/gallery-states.json). Dates are moved forward by
+/// (now − capturedAt), so stage clocks and "as of" times read as they did at that moment.
+struct CapturedState: Identifiable, Decodable {
+    let label: String
+    let capturedAt: Date
+    let snapshot: ActivitySnapshot
+    var id: String { label }
+
+    var attrs: GravelTimesActivityAttributes {
+        let r = snapshot.rally, c = snapshot.car
+        return GravelTimesActivityAttributes(rallyTitle: r?.title ?? "", rallySlug: r?.slug ?? "", slot: 1, carNumber: c?.number ?? "",
+                                             driver: c?.driver ?? "", codriver: c?.codriver ?? "", carClass: c?.carClass ?? "", pool: c?.pool ?? "")
+    }
+    var state: GravelTimesActivityAttributes.ContentState? {
+        guard var s = snapshot.state else { return nil }
+        let shift = Date.now.timeIntervalSince(capturedAt)
+        let move = { (d: Date?) in d.map { $0.addingTimeInterval(shift) } }
+        s.updatedAt = s.updatedAt.addingTimeInterval(shift)
+        if var on = s.onStage { on.startedAt = move(on.startedAt); on.expectedEnd = move(on.expectedEnd); s.onStage = on }
+        if var n = s.next { n.firstCar = move(n.firstCar); s.next = n }
+        return s
+    }
+
+    static let all: [CapturedState] = {
+        guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("gallery-states.json"),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return (try? ActivitySnapshot.decoder.decode([CapturedState].self, from: data)) ?? []
+    }()
+}
+
+struct CapturedRow: View {
+    let c: CapturedState
+    /// "lock" / "island": only that part (screenshots to share), else everything
+    var only: String? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: only == nil ? 10 : 6) {
+            Text(c.label).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
+            if let cs = c.state {
+                let a = c.attrs
+                if only != "island" { LockFrame(showHeight: only == nil) { LockScreenView(attrs: a, state: cs, stale: false) } }
+                if only != "lock" { CompactIsland { ProgressRing(state: cs, number: a.carNumber) } trailing: { CompactTrailing(state: cs) } }
+                if only != "lock" { ExpandedIsland {
+                    HStack {
+                        CarBadge(number: a.carNumber)
+                        Spacer(minLength: 4)
+                        Text(a.crewShort).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if cs.phase != .preStart { Positions(attrs: a, state: cs, big: 22) }
+                    }
+                    Hero(attrs: a, state: cs)
+                } }
+            }
+        }
+    }
+}
+
 // MARK: - the mock as a real ContentState (for the production views)
 
 extension MockState {
@@ -705,6 +764,7 @@ private struct IslandD {
 // MARK: - frames that imitate where iOS draws these
 
 private struct LockFrame<Content: View>: View {
+    var showHeight = true
     @ViewBuilder var content: Content
     var body: some View {
         content
@@ -713,13 +773,13 @@ private struct LockFrame<Content: View>: View {
             .background(RoundedRectangle(cornerRadius: 22).fill(Color.black.opacity(0.75)))
             .overlay(alignment: .bottomTrailing) {
                 // iOS limits the Lock Screen card to 160 pt: label each card's height, red when over
-                GeometryReader { g in
+                if showHeight { GeometryReader { g in
                     Text("\(Int(g.size.height.rounded())) pt").font(.system(size: 9, weight: .bold)).monospacedDigit()
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .background(Capsule().fill(g.size.height > 160 ? Color.red : Color.white.opacity(0.25)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .offset(y: 14)
-                }
+                } }
             }
             .environment(\.colorScheme, .dark)
     }
@@ -758,7 +818,7 @@ private struct ExpandedIsland<Content: View>: View {
 // MARK: - the gallery
 
 enum GalleryVariant: String, CaseIterable, Identifiable {
-    case A, B, C, D, E, F, live
+    case A, B, C, D, E, F, live, file
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -769,6 +829,7 @@ enum GalleryVariant: String, CaseIterable, Identifiable {
         case .E: return "E · D + class & overall gaps (cells)"
         case .F: return "F · D + class & overall gaps (table)"
         case .live: return "Live · the real views (F)"
+        case .file: return "Captured · real car (F)"
         }
     }
 }
@@ -787,6 +848,8 @@ struct GalleryRow: View {
             case .D: LockFrame { LockD(s: s) }; IslandD(s: s).compact; IslandD(s: s).expanded
             case .E: LockFrame { LockD(s: s, gaps: .cells) }; IslandD(s: s, gaps: .cells).compact; IslandD(s: s, gaps: .cells).expanded
             case .F: LockFrame { LockD(s: s, gaps: .table) }; IslandD(s: s, gaps: .table).compact; IslandD(s: s, gaps: .table).expanded
+            case .file:
+                EmptyView() // drawn by CapturedRow
             case .live:
                 // the production views (Shared/RallyActivityViews.swift), fed this phase as a real ContentState
                 let a = MockState.attributes, cs = s.contentState
@@ -815,9 +878,14 @@ struct GallerySheet: View {
     let v: GalleryVariant
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(v.title).font(.title2.weight(.bold)).foregroundStyle(.white)
+            Text(v == .file ? (CapturedState.all.first.map { "#\($0.attrs.carNumber) \($0.attrs.crew) · \($0.attrs.rallyTitle)" } ?? v.title) : v.title)
+                .font(.title2.weight(.bold)).foregroundStyle(.white)
             HStack(alignment: .top, spacing: 24) {
-                ForEach(MockState.all, id: \.phase) { GalleryRow(v: v, s: $0) }
+                if v == .file {
+                    ForEach(CapturedState.all) { CapturedRow(c: $0) }
+                } else {
+                    ForEach(MockState.all, id: \.phase) { GalleryRow(v: v, s: $0) }
+                }
             }
         }
         .padding(24)
@@ -827,19 +895,28 @@ struct GallerySheet: View {
 
 struct DesignGallery: View {
     @State var variant: GalleryVariant
+    /// "lock" / "island" (captured states only): just those, without the picker, to fit one screenshot
+    var only: String? = nil
     @State private var saved: String?
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Design", selection: $variant) {
-                ForEach(GalleryVariant.allCases) { Text($0.title).tag($0) }
+            if only == nil {
+                Picker("Design", selection: $variant) {
+                    ForEach(GalleryVariant.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding()
             }
-            .pickerStyle(.segmented)
-            .padding()
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    ForEach(MockState.all, id: \.phase) { GalleryRow(v: variant, s: $0) }
-                    if let saved { Text(saved).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
+                VStack(alignment: .leading, spacing: only == nil ? 28 : 14) {
+                    if variant == .file {
+                        if CapturedState.all.isEmpty { Text("No Documents/gallery-states.json").foregroundStyle(.white) }
+                        ForEach(CapturedState.all) { CapturedRow(c: $0, only: only) }
+                    } else {
+                        ForEach(MockState.all, id: \.phase) { GalleryRow(v: variant, s: $0) }
+                    }
+                    if let saved, only == nil { Text(saved).font(.caption2).foregroundStyle(.white.opacity(0.6)) }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical)

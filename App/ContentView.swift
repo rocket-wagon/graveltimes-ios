@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var showSheet = false
     #if DEBUG
     @State private var gallery: GalleryVariant?
+    @State private var galleryOnly: String?
     #endif
 
     var body: some View {
@@ -33,8 +34,8 @@ struct ContentView: View {
             }
             #if DEBUG
             .fullScreenCover(item: $gallery) { v in
-                DesignGallery(variant: v).overlay(alignment: .topTrailing) {
-                    Button("Done") { gallery = nil }.padding(.trailing).padding(.top, 2).tint(.white)
+                DesignGallery(variant: v, only: galleryOnly).overlay(alignment: .topTrailing) {
+                    if galleryOnly == nil { Button("Done") { gallery = nil }.padding(.trailing).padding(.top, 2).tint(.white) }
                 }
             }
             #endif
@@ -42,8 +43,12 @@ struct ContentView: View {
                 #if DEBUG
                 // graveltimes://gallery?v=B: the Live Activity design gallery (DesignGallery.swift)
                 if url.host == "gallery" {
-                    let v = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
-                    gallery = v.flatMap(GalleryVariant.init(rawValue:)) ?? .A
+                    let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let v = q.first { $0.name == "v" }?.value
+                    // ?only=lock|island: just those parts, to fit one screenshot (captured states)
+                    galleryOnly = q.first { $0.name == "only" }?.value
+                    gallery = nil
+                    DispatchQueue.main.async { gallery = v.flatMap(GalleryVariant.init(rawValue:)) ?? .A }
                     return
                 }
                 #endif

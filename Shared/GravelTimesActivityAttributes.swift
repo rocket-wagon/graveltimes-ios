@@ -60,7 +60,8 @@ struct GravelTimesActivityAttributes: ActivityAttributes {
         struct Overall: Codable, Hashable {
             var pos: Int
             var classPos: Int?
-            /// "ok", "pending" (still waiting for its time on the latest stage) or "out"
+            /// "ok", "pending" (still waiting for its time on the latest stage: the positions are then its
+            /// standing after its own last stage, `through`) or "out"
             var status: String
             var total: String?
             var gapLeader: String?
@@ -142,7 +143,7 @@ extension GravelTimesActivityAttributes.ContentState {
         if o.status == "out" { return "Out of the rally" }
         var s = "P\(o.pos) overall"
         if let c = o.classPos { s += " · P\(c) \(carClass)" }
-        if o.status == "pending" { s += " · awaiting SS\(o.through)" }
+        if o.status == "pending" { s += " · after SS\(o.through)" }
         return s
     }
 
