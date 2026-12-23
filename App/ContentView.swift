@@ -41,6 +41,22 @@ struct ContentView: View {
             #endif
             .onOpenURL { url in
                 #if DEBUG
+                // graveltimes://config?worker=<url>&feed=<url>&web=<url>: point the app at a test setup (e.g. the
+                // staging Worker and a replay through a tunnel), opened from the Mac with
+                // `xcrun devicectl device process launch --device <id> --payload-url '<link>' com.graveltimes.app`.
+                // graveltimes://config?reset=1 goes back to production.
+                if url.host == "config" {
+                    let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let val = { (k: String) in q.first { $0.name == k }?.value }
+                    if val("reset") != nil { settings.resetToProduction() }
+                    if let w = val("worker") { settings.workerBase = w }
+                    if let f = val("feed") { settings.feedBase = f }
+                    if let w = val("web") { settings.webBase = w; load = settings.webURL }
+                    activities.feedChanged()
+                    Task { await activities.registerStartToken() }
+                    showSheet = true // shows the addresses now in use (Data source)
+                    return
+                }
                 // graveltimes://gallery?v=B: the Live Activity design gallery (DesignGallery.swift)
                 if url.host == "gallery" {
                     let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
