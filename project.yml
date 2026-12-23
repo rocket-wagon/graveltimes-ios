@@ -44,6 +44,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         NSSupportsLiveActivities: true
+        # only standard HTTPS: exempt, so App Store Connect doesn't ask about export compliance on every upload
+        ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: com.graveltimes.app
             CFBundleURLSchemes: [graveltimes]
