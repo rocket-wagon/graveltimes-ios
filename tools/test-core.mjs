@@ -35,7 +35,15 @@ let bad = 0;
 for (const e of r.entries) {
   const s = state(e.number);
   const inc = ctx.categoryInclude(e);
-  const row = r.lastStageWithTimes >= 0 ? ctx.standings(r, { include: inc }).find((x) => x.e === e) : null;
+  let row = r.lastStageWithTimes >= 0 ? ctx.standings(r, { include: inc }).find((x) => x.e === e) : null;
+  // the Live Activity's own rules for a car still waiting for its time on the latest stage (activity.js):
+  // its standing after its own last stage, or none before its first stage time
+  if (row && row.status === 'pending') {
+    let last = -1;
+    e.times.forEach((t, i) => { if (t) last = i; });
+    const mine = last >= 0 ? ctx.standings(r, { include: inc, through: last }).find((x) => x.e === e) : null;
+    row = last < 0 ? null : mine && mine.status === 'ok' ? { ...mine, status: 'pending' } : row;
+  }
   const want = row ? [row.pos, row.classPos, row.status] : null;
   const got = s.state.overall ? [s.state.overall.pos, s.state.overall.classPos, s.state.overall.status] : null;
   if (JSON.stringify(want) !== JSON.stringify(got) || !s.ok) { bad++; console.log('mismatch', e.number, want, got); }

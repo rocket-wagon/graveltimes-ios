@@ -435,3 +435,115 @@ struct CarBadge: View {
             .foregroundStyle(.black)
     }
 }
+
+// MARK: - Apple Watch Smart Stack (and CarPlay): the .small activity family
+
+/// The watch's Smart Stack shows a much smaller card than the Lock Screen (roughly 180 × 80 pt), and only
+/// at a glance: the class position with its change, then the one thing that matters in this phase. Without
+/// this, watchOS builds its own card from the Dynamic Island's compact pieces (the ring and "P3").
+struct WatchView: View {
+    let attrs: GravelTimesActivityAttributes
+    let state: State
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("#\(attrs.carNumber)").font(.caption.weight(.heavy)).foregroundStyle(accent)
+                // the crew gives way first: the class position must never be squeezed
+                Text(attrs.crewShort).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 2)
+                classPosition.fixedSize().layoutPriority(1)
+            }
+            main
+            detail
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+    }
+
+    /// "▲1 O2WD P3" (or OUT)
+    @ViewBuilder var classPosition: some View {
+        if state.phase == .retired {
+            Text("OUT").font(.headline.weight(.heavy)).foregroundStyle(lost)
+        } else if let o = state.overall {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Delta(n: o.classDelta, font: .caption2.weight(.bold))
+                if o.classPos != nil { Text(attrs.carClass).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
+                Text("P\(o.classPos ?? o.pos)").font(.headline.weight(.heavy)).monospacedDigit()
+            }
+        }
+    }
+
+    /// the big line: a clock, a stage time, a countdown or the final time
+    @ViewBuilder var main: some View {
+        switch state.phase {
+        case .onStage:
+            if let on = state.onStage {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("SS\(on.num)").font(.headline)
+                    Spacer(minLength: 4)
+                    if let start = on.startedAt {
+                        Text(start, style: .timer).font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(accent)
+                            .multilineTextAlignment(.trailing).frame(maxWidth: 90, alignment: .trailing)
+                    }
+                }
+            }
+        case .between:
+            if let l = state.lastStage {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("SS\(l.num)").font(.headline)
+                    Spacer(minLength: 4)
+                    Text(l.red ? "DNF" : l.time).font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(l.red ? lost : .white)
+                }
+            }
+        case .preStart:
+            HStack(alignment: .firstTextBaseline) {
+                Text(state.next.map { "SS\($0.num)" } ?? "Start").font(.headline)
+                Spacer(minLength: 4)
+                if let t = state.next?.firstCar, t > .now {
+                    Text(timerInterval: Date.now...t, countsDown: true).font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(accent)
+                        .multilineTextAlignment(.trailing).frame(maxWidth: 90, alignment: .trailing)
+                }
+            }
+        case .finished:
+            HStack(alignment: .firstTextBaseline) {
+                Text("Final").font(.headline)
+                Spacer(minLength: 4)
+                Text(state.overall?.total ?? "").font(.title3.weight(.bold)).monospacedDigit()
+            }
+        case .retired:
+            Text(state.retired.map { "Retired on SS\($0.stage)" } ?? "Out of the rally").font(.headline).foregroundStyle(lost).lineLimit(1)
+        }
+    }
+
+    /// one small line: the class gaps between stages, the overall position otherwise
+    @ViewBuilder var detail: some View {
+        Group {
+            switch state.phase {
+            case .between:
+                if let o = state.overall {
+                    HStack(spacing: 6) {
+                        if o.classPos == 1 { Text("Leading").foregroundStyle(gained) }
+                        else if let a = o.classAhead { Text("\(a.gap) to P\(a.classPos)").foregroundStyle(lost) }
+                        if let b = o.classBehind { Text("\(b.gap) on P\(b.classPos)").foregroundStyle(gained) }
+                    }
+                }
+            case .onStage:
+                if let o = state.overall { Text(o.status == "pending" ? "After SS\(o.through) · P\(o.pos) overall" : "P\(o.pos) overall") }
+                else if let on = state.onStage {
+                    // first stage: no standing yet, so the tracker's distance instead
+                    Text(on.mi.map { String(format: "%.1f of %.1f mi", $0, on.length) } ?? String(format: "%.1f mi", on.length))
+                }
+            case .finished:
+                if let o = state.overall {
+                    Text(o.classPos == 1 ? "Class win · P\(o.pos) overall" : "\(o.gapClassLeader.map { "+\($0) to P1 · " } ?? "")P\(o.pos) overall")
+                }
+            case .preStart:
+                Text(attrs.rallyTitle)
+            case .retired:
+                if let r = state.retired, !r.reason.isEmpty { Text(r.reason) }
+            }
+        }
+        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+    }
+}

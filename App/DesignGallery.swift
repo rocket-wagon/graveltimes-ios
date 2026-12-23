@@ -99,9 +99,15 @@ struct CapturedRow: View {
             Text(c.label).font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
             if let cs = c.state {
                 let a = c.attrs
-                if only != "island" { LockFrame(showHeight: only == nil) { LockScreenView(attrs: a, state: cs, stale: false) } }
-                if only != "lock" { CompactIsland { ProgressRing(state: cs, number: a.carNumber) } trailing: { CompactTrailing(state: cs) } }
-                if only != "lock" { ExpandedIsland {
+                if only == "watch" {
+                    // roughly an Apple Watch Smart Stack card (the size varies a little by watch)
+                    WatchView(attrs: a, state: cs)
+                        .frame(width: 184, height: 82, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 20).fill(Color(white: 0.13)))
+                        .environment(\.colorScheme, .dark)
+                } else if only != "island" { LockFrame(showHeight: only == nil) { LockScreenView(attrs: a, state: cs, stale: false) } }
+                if only != "lock" && only != "watch" { CompactIsland { ProgressRing(state: cs, number: a.carNumber) } trailing: { CompactTrailing(state: cs) } }
+                if only != "lock" && only != "watch" { ExpandedIsland {
                     HStack {
                         CarBadge(number: a.carNumber)
                         Spacer(minLength: 4)

@@ -11,7 +11,7 @@ private let accent = Color(red: 0x2a / 255, green: 0x78 / 255, blue: 0xd6 / 255)
 struct RallyLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: GravelTimesActivityAttributes.self) { context in
-            LockScreenView(attrs: context.attributes, state: context.state, stale: context.isStale)
+            ActivityContent(context: context)
                 .activityBackgroundTint(Color.black.opacity(0.75))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(context.attributes.teamURL)
@@ -40,6 +40,21 @@ struct RallyLiveActivity: Widget {
             }
             .widgetURL(a.teamURL)
             .keylineTint(accent)
+        }
+        // the Apple Watch Smart Stack (and CarPlay) get their own small layout, not one pieced together from
+        // the Dynamic Island's compact views
+        .supplementalActivityFamilies([.small])
+    }
+}
+
+/// the Lock Screen view, or the small one where the system asks for it (Apple Watch, CarPlay)
+private struct ActivityContent: View {
+    let context: ActivityViewContext<GravelTimesActivityAttributes>
+    @Environment(\.activityFamily) private var family
+    var body: some View {
+        switch family {
+        case .small: WatchView(attrs: context.attributes, state: context.state)
+        default: LockScreenView(attrs: context.attributes, state: context.state, stale: context.isStale)
         }
     }
 }

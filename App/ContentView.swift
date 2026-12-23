@@ -7,8 +7,9 @@ struct ContentView: View {
     @State private var currentURL: URL?
     @State private var showSheet = false
     #if DEBUG
-    @State private var gallery: GalleryVariant?
-    @State private var galleryOnly: String?
+    /// one per gallery link (a fresh id each time, so a new link always opens a new gallery with its settings)
+    struct GalleryRequest: Identifiable { let id = UUID(); let variant: GalleryVariant; let only: String? }
+    @State private var gallery: GalleryRequest?
     #endif
 
     var body: some View {
@@ -33,9 +34,9 @@ struct ContentView: View {
                 LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
             }
             #if DEBUG
-            .fullScreenCover(item: $gallery) { v in
-                DesignGallery(variant: v, only: galleryOnly).overlay(alignment: .topTrailing) {
-                    if galleryOnly == nil { Button("Done") { gallery = nil }.padding(.trailing).padding(.top, 2).tint(.white) }
+            .fullScreenCover(item: $gallery) { g in
+                DesignGallery(variant: g.variant, only: g.only).overlay(alignment: .topTrailing) {
+                    if g.only == nil { Button("Done") { gallery = nil }.padding(.trailing).padding(.top, 2).tint(.white) }
                 }
             }
             #endif
@@ -61,10 +62,8 @@ struct ContentView: View {
                 if url.host == "gallery" {
                     let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                     let v = q.first { $0.name == "v" }?.value
-                    // ?only=lock|island: just those parts, to fit one screenshot (captured states)
-                    galleryOnly = q.first { $0.name == "only" }?.value
-                    gallery = nil
-                    DispatchQueue.main.async { gallery = v.flatMap(GalleryVariant.init(rawValue:)) ?? .A }
+                    // ?only=lock|island|watch: just those parts, to fit one screenshot (captured states)
+                    gallery = GalleryRequest(variant: v.flatMap(GalleryVariant.init(rawValue:)) ?? .A, only: q.first { $0.name == "only" }?.value)
                     return
                 }
                 #endif
