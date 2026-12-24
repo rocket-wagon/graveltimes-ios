@@ -17,9 +17,12 @@ struct ContentView: View {
     var body: some View {
         // no floating button any more: the Live Activities sheet opens from the page (Settings → Alerts & Lock
         // Screen → Live Activities on this iPhone, bridge action openLiveActivities)
-        WebView(initialURL: settings.webURL, load: $load, js: $js,
+        WebView(initialURL: settings.webURL, pageWorker: settings.pageWorker, load: $load, js: $js,
                 onURLChange: { currentURL = $0 },
                 onMessage: handle)
+            // a new page address or test Worker (debug config link) rebuilds the web view, so its startup
+            // scripts (GravelTimesNative, localStorage.workerApi) are made again with the new values
+            .id("\(settings.webBase)|\(settings.pageWorker ?? "")")
             .ignoresSafeArea(edges: .bottom)
             .sheet(isPresented: $showSheet) {
                 LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
@@ -51,6 +54,7 @@ struct ContentView: View {
                     let val = { (k: String) in q.first { $0.name == k }?.value }
                     if val("reset") != nil { settings.resetToProduction() }
                     if let w = val("worker") { settings.workerBase = w }
+                    if let w = val("pageWorker") { settings.pageWorker = w.isEmpty ? nil : w }
                     if let f = val("feed") { settings.feedBase = f }
                     if let w = val("web") { settings.webBase = w; load = settings.webURL }
                     activities.feedChanged()

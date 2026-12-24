@@ -14,6 +14,8 @@ import WebKit
 
 struct WebView: UIViewRepresentable {
     let initialURL: URL
+    /// testing only: the Worker the page should call (set as localStorage.workerApi before its scripts run)
+    var pageWorker: String? = nil
     /// set to load a URL (deep links, settings changes); cleared once loaded
     @Binding var load: URL?
     /// JavaScript to run in the page (answers to the page, permission changes); cleared once run
@@ -27,6 +29,10 @@ struct WebView: UIViewRepresentable {
         let ucc = WKUserContentController()
         // notifications state (PushNotifications.swift) merged in, so push.js knows the permission and token
         ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = Object.assign({ liveActivities: true, version: 2 }, \(PushNotifications.shared.pageState));",
+                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // testing only: point the page at another Worker (e.g. staging); nothing set = the page's default
+        let pw = (pageWorker ?? "").replacingOccurrences(of: "'", with: "")
+        ucc.addUserScript(WKUserScript(source: pw.isEmpty ? "try { localStorage.removeItem('workerApi') } catch (e) {}" : "try { localStorage.setItem('workerApi', '\(pw)') } catch (e) {}",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(WeakMessageHandler(context.coordinator), name: "gravelTimes")
         let config = WKWebViewConfiguration()

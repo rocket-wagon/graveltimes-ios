@@ -20,6 +20,9 @@ final class AppSettings: ObservableObject {
     /// the (up to 2) followed competitors whose Live Activity starts by itself on rally day: the web page's
     /// "Lock Screen" picks on its Following card, reported through the bridge (action 'follows', lockScreen)
     @Published var lockScreenUids: [Int] { didSet { store.set(lockScreenUids, forKey: "lockScreenUids") } }
+    /// testing only (debug config link pageWorker=): the Worker the web page itself calls (its
+    /// localStorage.workerApi), e.g. the staging Worker; nil = the page's own choice (production)
+    @Published var pageWorker: String? { didSet { store.set(pageWorker, forKey: "pageWorker") } }
     /// ask ActivityKit for a push token per Live Activity, and register it with the Worker for background updates
     @Published var requestPushToken: Bool { didSet { store.set(requestPushToken, forKey: "requestPushToken") } }
 
@@ -29,6 +32,7 @@ final class AppSettings: ObservableObject {
         workerBase = store.string(forKey: "workerBase") ?? Self.defaultWorker
         requestPushToken = store.object(forKey: "requestPushToken") as? Bool ?? true
         lockScreenUids = store.array(forKey: "lockScreenUids") as? [Int] ?? []
+        pageWorker = store.string(forKey: "pageWorker")
     }
 
     var webURL: URL { Self.folderURL(webBase) ?? URL(string: Self.defaultWeb)! }
@@ -40,6 +44,7 @@ final class AppSettings: ObservableObject {
         webBase = Self.defaultWeb
         feedBase = Self.defaultFeed
         workerBase = Self.defaultWorker
+        pageWorker = nil
     }
 
     /// all pointed at one computer: the web app from `node server.js --live …` (port 8787 unless PORT is
