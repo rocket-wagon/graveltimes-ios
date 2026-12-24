@@ -17,10 +17,9 @@ final class AppSettings: ObservableObject {
     @Published var feedBase: String { didSet { store.set(feedBase, forKey: "feedBase") } }
     /// where push tokens go: the Worker, or `wrangler dev --port 8798` on a computer when testing
     @Published var workerBase: String { didSet { store.set(workerBase, forKey: "workerBase") } }
-    /// start Live Activities for followed competitors by push (iOS 17.2+), so every rally day starts on its own
-    @Published var autoStart: Bool { didSet { store.set(autoStart, forKey: "autoStart") } }
-    /// followed competitor uids, as the web page last reported them (its ☆ follows, through the bridge)
-    @Published var followedUids: [Int] { didSet { store.set(followedUids, forKey: "followedUids") } }
+    /// the (up to 2) followed competitors whose Live Activity starts by itself on rally day: the web page's
+    /// "Lock Screen" picks on its Following card, reported through the bridge (action 'follows', lockScreen)
+    @Published var lockScreenUids: [Int] { didSet { store.set(lockScreenUids, forKey: "lockScreenUids") } }
     /// ask ActivityKit for a push token per Live Activity, and register it with the Worker for background updates
     @Published var requestPushToken: Bool { didSet { store.set(requestPushToken, forKey: "requestPushToken") } }
 
@@ -29,8 +28,7 @@ final class AppSettings: ObservableObject {
         feedBase = store.string(forKey: "feedBase") ?? Self.defaultFeed
         workerBase = store.string(forKey: "workerBase") ?? Self.defaultWorker
         requestPushToken = store.object(forKey: "requestPushToken") as? Bool ?? true
-        autoStart = store.object(forKey: "autoStart") as? Bool ?? true
-        followedUids = store.array(forKey: "followedUids") as? [Int] ?? []
+        lockScreenUids = store.array(forKey: "lockScreenUids") as? [Int] ?? []
     }
 
     var webURL: URL { Self.folderURL(webBase) ?? URL(string: Self.defaultWeb)! }

@@ -6,6 +6,8 @@ struct ContentView: View {
     @State private var load: URL?
     @State private var currentURL: URL?
     @State private var showSheet = false
+    @State private var js: String?
+    @ObservedObject private var push = PushNotifications.shared
     #if DEBUG
     /// one per gallery link (a fresh id each time, so a new link always opens a new gallery with its settings)
     struct GalleryRequest: Identifiable { let id = UUID(); let variant: GalleryVariant; let only: String? }
@@ -13,23 +15,12 @@ struct ContentView: View {
     #endif
 
     var body: some View {
-        WebView(initialURL: settings.webURL, load: $load,
+        // no floating button any more: the Live Activities sheet opens from the page (Settings → Alerts & Lock
+        // Screen → Live Activities on this iPhone, bridge action openLiveActivities)
+        WebView(initialURL: settings.webURL, load: $load, js: $js,
                 onURLChange: { currentURL = $0 },
                 onMessage: handle)
             .ignoresSafeArea(edges: .bottom)
-            .overlay(alignment: .bottomTrailing) {
-                Button { showSheet = true } label: {
-                    Image(systemName: activities.activities.isEmpty ? "bolt.badge.clock" : "bolt.fill")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 48, height: 48)
-                        .background(Circle().fill(Color.accentColor))
-                        .shadow(radius: 3, y: 1)
-                }
-                .accessibilityLabel("Live Activities")
-                .padding(.trailing, 16)
-                .padding(.bottom, 24)
-            }
             .sheet(isPresented: $showSheet) {
                 LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
             }
@@ -40,6 +31,15 @@ struct ContentView: View {
                 }
             }
             #endif
+            // a tapped notification: open its route ("/#/r/live-1/stage/3?hl=978") in the web app
+            .onReceive(push.$openPath.compactMap { $0 }) { path in
+                if let target = URL(string: path, relativeTo: settings.webURL) { load = target.absoluteURL }
+                push.openPath = nil
+            }
+            // notifications switched on/off in iOS Settings: let the page know without a reload
+            .onChange(of: push.permission) { _, p in
+                js = "window.GravelTimesNative && (window.GravelTimesNative.pushPermission = '\(p)')"
+            }
             .onOpenURL { url in
                 #if DEBUG
                 // graveltimes://config?worker=<url>&feed=<url>&web=<url>: point the app at a test setup (e.g. the
@@ -91,9 +91,15 @@ struct ContentView: View {
         case "openLiveActivities":
             showSheet = true
         case "follows":
-            // the page's followed competitors (on load and on every change): auto-started Live Activities
-            let uids = (msg["uids"] as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? NSNumber)?.intValue }
-            activities.setFollows(uids)
+            // the page's Lock Screen picks (on load and on every change): who gets an automatic Live Activity
+            let ints = { (v: Any?) in (v as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? NSNumber)?.intValue } }
+            activities.setLockScreen(ints(msg["lockScreen"]))
+        case "requestPush":
+            // the page's first Alerts tap: permission + APNs token, answered through window.__gtPush
+            Task {
+                let r = await push.request()
+                js = "window.__gtPush && window.__gtPush(\(push.answer(token: r.token, permission: r.permission)))"
+            }
         default:
             break
         }

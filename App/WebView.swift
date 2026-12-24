@@ -1,6 +1,9 @@
 // The web app (graveltimes.com) in a WKWebView, plus a small bridge so the web page can ask for a Live
 // Activity:
-//   window.GravelTimesNative            -> { liveActivities: true, version: 1 } (present only in this app)
+//   window.GravelTimesNative            -> { liveActivities: true, version: 2, push: true, pushPermission,
+//                                           pushToken: {token, env} | absent }   (present only in this app)
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'follows', uids, lockScreen })
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'requestPush' })  -> window.__gtPush({token, env, permission})
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'startLiveActivity', slot: 1, car: '24' })
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'endLiveActivities' })
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'openLiveActivities' })   (the native sheet)
@@ -13,6 +16,8 @@ struct WebView: UIViewRepresentable {
     let initialURL: URL
     /// set to load a URL (deep links, settings changes); cleared once loaded
     @Binding var load: URL?
+    /// JavaScript to run in the page (answers to the page, permission changes); cleared once run
+    @Binding var js: String?
     var onURLChange: (URL?) -> Void
     var onMessage: ([String: Any]) -> Void
 
@@ -20,7 +25,8 @@ struct WebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let ucc = WKUserContentController()
-        ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = { liveActivities: true, version: 1 };",
+        // notifications state (PushNotifications.swift) merged in, so push.js knows the permission and token
+        ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = Object.assign({ liveActivities: true, version: 2 }, \(PushNotifications.shared.pageState));",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.add(WeakMessageHandler(context.coordinator), name: "gravelTimes")
         let config = WKWebViewConfiguration()
@@ -44,6 +50,10 @@ struct WebView: UIViewRepresentable {
         if let url = load {
             wv.load(URLRequest(url: url))
             DispatchQueue.main.async { load = nil }
+        }
+        if let script = js {
+            wv.evaluateJavaScript(script)
+            DispatchQueue.main.async { js = nil }
         }
     }
 

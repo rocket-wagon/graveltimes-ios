@@ -57,25 +57,22 @@ final class LiveActivityManager: ObservableObject {
 
     // MARK: - starting by push (followed competitors)
 
-    /// the web page's follows changed (or were reported on load)
-    func setFollows(_ uids: [Int]) {
+    /// the web page's Lock Screen picks (on load and on every change): who gets an automatic Live Activity
+    func setLockScreen(_ uids: [Int]) {
         let sorted = Array(Set(uids)).sorted()
-        guard sorted != settings.followedUids else { return }
-        settings.followedUids = sorted
+        guard sorted != settings.lockScreenUids else { return }
+        settings.lockScreenUids = sorted
         Task { await registerStartToken() }
     }
-
-    /// the auto-start switch moved
-    func autoStartChanged() { Task { await registerStartToken() } }
 
     /// tell the Worker which competitors to start Live Activities for on this device (none = stop)
     func registerStartToken() async {
         guard let token = startToken else { startStatus = "no start token yet (needs iOS 17.2 and the push entitlement)"; return }
-        let uids = settings.autoStart ? settings.followedUids : []
+        let uids = settings.lockScreenUids
         do {
             let (status, reply) = try await post("la/start-token", ["token": token, "env": Self.apnsEnv, "uids": uids])
             if status == 200 {
-                startStatus = uids.isEmpty ? "off" : "on for \(uids.count) followed"
+                startStatus = uids.isEmpty ? "no Lock Screen picks" : "on for \(uids.count) Lock Screen \(uids.count == 1 ? "pick" : "picks")"
             } else {
                 startStatus = "not registered: \((reply["error"] as? String) ?? "HTTP \(status)")"
             }
@@ -192,14 +189,7 @@ final class LiveActivityManager: ObservableObject {
 
     // MARK: - the Worker (background updates by push)
 
-    /// APNs sandbox for Xcode (Debug) builds, production for TestFlight / App Store (Release)
-    private static let apnsEnv: String = {
-        #if DEBUG
-        return "development"
-        #else
-        return "production"
-        #endif
-    }()
+    private static let apnsEnv = APNsEnvironment.current
 
     private func register(_ activity: Activity<Attrs>, token: String) async {
         let a = activity.attributes
