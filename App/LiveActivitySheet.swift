@@ -49,12 +49,9 @@ struct LiveActivitySheet: View {
                 }
 
                 Section {
-                    Toggle("Start for followed competitors", isOn: $settings.autoStart)
-                        .onChange(of: settings.autoStart) { manager.autoStartChanged() }
+                    LabeledContent("Lock Screen picks", value: "\(settings.lockScreenUids.count) of 2")
                 } footer: {
-                    Text(settings.followedUids.isEmpty
-                         ? "Follow competitors with ☆ in Gravel Times. Their Live Activity then starts by itself each rally day, with an alert when a stage time comes in."
-                         : "\(settings.followedUids.count) followed. Their Live Activity starts by itself each rally day (up to 2 cars per rally), with an alert when a stage time comes in.")
+                    Text("Choose them on the Competitors page: tap Lock Screen under a competitor you follow. Their Live Activity then starts by itself each rally day, with an alert when a stage time comes in.")
                 }
 
                 Section {

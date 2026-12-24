@@ -1,6 +1,9 @@
 // The web app (graveltimes.com) in a WKWebView, plus a small bridge so the web page can ask for a Live
 // Activity:
-//   window.GravelTimesNative            -> { liveActivities: true, version: 1 } (present only in this app)
+//   window.GravelTimesNative            -> { liveActivities: true, version: 2, push: true, pushPermission,
+//                                           pushToken: {token, env} | absent }   (present only in this app)
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'follows', uids, lockScreen })
+//   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'requestPush' })  -> window.__gtPush({token, env, permission})
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'startLiveActivity', slot: 1, car: '24' })
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'endLiveActivities' })
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'openLiveActivities' })   (the native sheet)
@@ -11,8 +14,12 @@ import WebKit
 
 struct WebView: UIViewRepresentable {
     let initialURL: URL
+    /// testing only: the Worker the page should call (set as localStorage.workerApi before its scripts run)
+    var pageWorker: String? = nil
     /// set to load a URL (deep links, settings changes); cleared once loaded
     @Binding var load: URL?
+    /// JavaScript to run in the page (answers to the page, permission changes); cleared once run
+    @Binding var js: String?
     var onURLChange: (URL?) -> Void
     var onMessage: ([String: Any]) -> Void
 
@@ -20,8 +27,7 @@ struct WebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let ucc = WKUserContentController()
-        ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = { liveActivities: true, version: 1 };",
-                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        installScripts(ucc)
         ucc.add(WeakMessageHandler(context.coordinator), name: "gravelTimes")
         let config = WKWebViewConfiguration()
         config.userContentController = ucc
@@ -39,11 +45,30 @@ struct WebView: UIViewRepresentable {
         return wv
     }
 
+    /// the startup scripts, made again whenever SwiftUI updates the view (notification permission or token
+    /// changed): a later page load (a notification tap, a reload) must see the current values, not the ones
+    /// from when the web view was created
+    private func installScripts(_ ucc: WKUserContentController) {
+        ucc.removeAllUserScripts()
+        // notifications state (PushNotifications.swift) merged in, so push.js knows the permission and token
+        ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = Object.assign({ liveActivities: true, version: 2 }, \(PushNotifications.shared.pageState));",
+                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // testing only: point the page at another Worker (e.g. staging); nothing set = the page's default
+        let pw = (pageWorker ?? "").replacingOccurrences(of: "'", with: "")
+        ucc.addUserScript(WKUserScript(source: pw.isEmpty ? "try { localStorage.removeItem('workerApi') } catch (e) {}" : "try { localStorage.setItem('workerApi', '\(pw)') } catch (e) {}",
+                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
     func updateUIView(_ wv: WKWebView, context: Context) {
         context.coordinator.parent = self
+        installScripts(wv.configuration.userContentController)
         if let url = load {
             wv.load(URLRequest(url: url))
             DispatchQueue.main.async { load = nil }
+        }
+        if let script = js {
+            wv.evaluateJavaScript(script)
+            DispatchQueue.main.async { js = nil }
         }
     }
 
