@@ -58,19 +58,24 @@ final class LiveActivityManager: ObservableObject {
     // MARK: - starting by push (followed competitors)
 
     /// the web page's Lock Screen picks (on load and on every change): who gets an automatic Live Activity
+    /// Sent to the Worker every time, not only on a change: a registration lost on the Worker's side (or one
+    /// that failed) is repaired by the next page load. One request at a time, in order, so an off-then-on can't
+    /// reach the Worker as on-then-off.
     func setLockScreen(_ uids: [Int]) {
-        let sorted = Array(Set(uids)).sorted()
-        guard sorted != settings.lockScreenUids else { return }
-        settings.lockScreenUids = sorted
-        Task { await registerStartToken() }
+        settings.lockScreenUids = Array(Set(uids)).sorted()
+        let prev = registering
+        registering = Task { await prev?.value; await registerStartToken() }
     }
+    private var registering: Task<Void, Never>?
 
     /// tell the Worker which competitors to start Live Activities for on this device (none = stop)
     func registerStartToken() async {
         guard let token = startToken else { startStatus = "no start token yet (needs iOS 17.2 and the push entitlement)"; return }
         let uids = settings.lockScreenUids
         do {
-            let (status, reply) = try await post("la/start-token", ["token": token, "env": Self.apnsEnv, "uids": uids])
+            var body: [String: Any] = ["token": token, "env": Self.apnsEnv, "uids": uids]
+            if let alert = PushNotifications.shared.token { body["alert"] = alert }
+            let (status, reply) = try await post("la/start-token", body)
             if status == 200 {
                 startStatus = uids.isEmpty ? "no Lock Screen picks" : "on for \(uids.count) Lock Screen \(uids.count == 1 ? "pick" : "picks")"
             } else {
@@ -193,7 +198,9 @@ final class LiveActivityManager: ObservableObject {
 
     private func register(_ activity: Activity<Attrs>, token: String) async {
         let a = activity.attributes
-        let body: [String: Any] = ["token": token, "env": Self.apnsEnv, "slot": a.slot, "car": a.carNumber, "slug": a.rallySlug]
+        var body: [String: Any] = ["token": token, "env": Self.apnsEnv, "slot": a.slot, "car": a.carNumber, "slug": a.rallySlug]
+        // this phone's alert token: while the activity runs, the Worker sends it no plain alert for this car
+        if let alert = PushNotifications.shared.token { body["alert"] = alert }
         do {
             let (status, reply) = try await post("la/register", body)
             tokenStatus[activity.id] = status == 200 ? "registered" : "not registered: \((reply["error"] as? String) ?? "HTTP \(status)")"
