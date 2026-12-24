@@ -40,7 +40,8 @@ targets:
         CFBundleDisplayName: Gravel Times
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # the splash's sky colour (SplashView), so iOS's own launch frame leads straight into it
+        UILaunchScreen: { UIColorName: LaunchBackground }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         NSSupportsLiveActivities: true

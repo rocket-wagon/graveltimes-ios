@@ -8,6 +8,11 @@ struct ContentView: View {
     @State private var showSheet = false
     @State private var js: String?
     @ObservedObject private var push = PushNotifications.shared
+    /// the launch splash (SplashView), until the page has drawn its first screen ({action: 'ready'})
+    @State private var splash = true
+    /// the longest it stays up: covers a first load on slow 4G (measured 5.3 s, Dec 2026); slower than that,
+    /// the page's own "Loading…" takes over
+    static let splashLimit: Duration = .seconds(5)
     #if DEBUG
     /// one per gallery link (a fresh id each time, so a new link always opens a new gallery with its settings)
     struct GalleryRequest: Identifiable { let id = UUID(); let variant: GalleryVariant; let only: String? }
@@ -24,6 +29,13 @@ struct ContentView: View {
             // scripts (GravelTimesNative, localStorage.workerApi) are made again with the new values
             .id("\(settings.webBase)|\(settings.pageWorker ?? "")")
             .ignoresSafeArea(edges: .bottom)
+            .overlay {
+                if splash { SplashView().transition(.opacity) }
+            }
+            .task {
+                try? await Task.sleep(for: Self.splashLimit)
+                endSplash()
+            }
             .sheet(isPresented: $showSheet) {
                 LiveActivitySheet(prefill: Prefill(url: currentURL), reloadWeb: { load = settings.webURL })
             }
@@ -92,6 +104,8 @@ struct ContentView: View {
             Task { await activities.start(slot: slot, car: car) }
         case "endLiveActivities":
             Task { await activities.endAll() }
+        case "ready":
+            endSplash()
         case "openLiveActivities":
             showSheet = true
         case "follows":
@@ -107,6 +121,11 @@ struct ContentView: View {
         default:
             break
         }
+    }
+
+    private func endSplash() {
+        guard splash else { return }
+        withAnimation(.easeOut(duration: 0.35)) { splash = false }
     }
 }
 
