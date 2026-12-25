@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Activity Design</title>
+<!-- The Live Activity as built (design F of the Dec 2026 review, "class and overall gaps as a table"). The
+     screenshots are the app's debug gallery (graveltimes://gallery) rendering the real views
+     (Shared/RallyActivityViews.swift) with car 978's data from the 2026 Mike Nagle RallySprint, replayed
+     through the same code that sends the pushes. Open this file in a browser; images are in live-activity/. -->
+<style>
+  :root { --bg: #f4f6f9; --surface: #ffffff; --fg: #17202b; --muted: #5b6878; --line: #dbe1e9; --accent: #2a78d6; --accent-soft: #e3eefb; --good: #1f8a4c; --bad: #c2372d; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #0f141b; --surface: #171e28; --fg: #e6ebf2; --muted: #93a1b3; --line: #283342; --accent: #5a9cf0; --accent-soft: #1a2b42; --good: #4cc47e; --bad: #ff6b60; color-scheme: dark; } }
+  :root[data-theme="dark"] { --bg: #0f141b; --surface: #171e28; --fg: #e6ebf2; --muted: #93a1b3; --line: #283342; --accent: #5a9cf0; --accent-soft: #1a2b42; --good: #4cc47e; --bad: #ff6b60; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 40px; }
+  h1, h2, h3 { margin: 0; line-height: 1.2; text-wrap: balance; }
+  h1 { font-size: 30px; } h2 { font-size: 21px; } h3 { font-size: 16px; }
+  p { margin: 0; max-width: 68ch; }
+  section { display: grid; gap: 14px; }
+  .eyebrow { font: 600 12px/1 ui-monospace, "SF Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  .lede, .muted { color: var(--muted); }
+  .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px; }
+  figure { margin: 0; display: grid; gap: 8px; align-content: start; min-width: 0; }
+  figure img { width: 100%; max-width: 340px; border-radius: 28px; border: 1px solid var(--line); }
+  figcaption { font-size: 13px; color: var(--muted); }
+  .tbl { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font: 600 12px/1.3 ui-monospace, "SF Mono", monospace; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 8px; }
+  ul { margin: 0; padding-left: 18px; } li { margin: 3px 0; }
+  code { font: 13px ui-monospace, "SF Mono", monospace; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+  .lost { color: var(--bad); font-weight: 600; } .gained { color: var(--good); font-weight: 600; }
+  @media (max-width: 600px) { .shots { grid-template-columns: 1fr; } h1 { font-size: 25px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:grid;gap:10px">
+    <div class="eyebrow">Gravel Times · iPhone app · as built</div>
+    <h1>Live Activity</h1>
+    <p class="lede">One followed car on the Lock Screen and in the Dynamic Island, through every phase of a rally. The class position comes first, and each phase gets one main element. Shown here with car #978 (Miller / Wright, O2WD) at the 2026 Mike Nagle RallySprint, rendered by the app's own views from a replay of the real results.</p>
+  </header>
+
+  <section>
+    <div class="eyebrow">Screens</div>
+    <div class="shots">
+      <figure><img src="live-activity/lock.png" alt="Lock Screen cards for car 978: before the start, on SS3, between stages after SS3, finished"><figcaption><b>Lock Screen.</b> Before the start, on a stage, between stages and finished. The class position is the big number, with the overall position under it.</figcaption></figure>
+      <figure><img src="live-activity/island.png" alt="Dynamic Island views for car 978 in the same four phases"><figcaption><b>Dynamic Island.</b> The compact pill and its expanded view (press and hold). The ring around the car number fills through the stage, then through the rally.</figcaption></figure>
+      <figure><img src="live-activity/leading.png" alt="Mock-up: car 978 leading O2WD between stages, and finishing as class winner"><figcaption><b>Class leader (mock-up).</b> The same two moments with the car moved to P1 in its class: the right side says Leading, and the finish card says Class win.</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Layout</div>
+    <h2>One main element per phase</h2>
+    <div class="card">
+      <h3>Header, every phase</h3>
+      <ul>
+        <li>Car number badge and the crew by last name ("Miller / Wright").</li>
+        <li>On the right: class position large, with the class name beside it so it isn't read as overall (<b>O2WD P3</b>); the overall position and its change under it (▲1 P9 overall). Left out before the start.</li>
+        <li>On a stage and between stages, the line under the crew name carries the stage count and "as of" time, which keeps those cards under iOS's 160 pt Lock Screen limit.</li>
+      </ul>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Phase</th><th>Main element</th></tr></thead>
+      <tbody>
+        <tr><td>Before the start</td><td>First stage, name and length; a countdown to the first car when the event publishes first-car times. Footer: rally, class, stage count, as of.</td></tr>
+        <tr><td>On a stage</td><td>Stage name and a running stage clock (accent blue). A progress bar that fills on its own from the start to the expected finish (the car's pace so far), with split points when the event has them; tracker miles and mph under it, and the latest split position.</td></tr>
+        <tr><td>Between stages</td><td>The stage just done: name, time, class and overall stage rank. Under it a gap table, class row first: <b>O2WD</b> P2 <span class="lost">13.0s</span> · P4 <span class="gained">27.8s</span>, then Overall P9 <span class="lost">12.8s</span> · P11 <span class="gained">16.9s</span>. Red is time to catch on the car ahead, green is time in hand on the car behind. Beside it, the gap to the class leader (+1:29.0 to P1 O2WD) or "Leading". Then the next stage.</td></tr>
+        <tr><td>Retired</td><td>"Retired on SS<i>n</i>" in red with the reason; the island shows OUT.</td></tr>
+        <tr><td>Finished</td><td>Final time, large. On the right the gap to the class winner and overall, or "Class win".</td></tr>
+      </tbody>
+    </table></div>
+    <div class="card">
+      <h3>Dynamic Island</h3>
+      <ul>
+        <li><b>Compact:</b> the car number in a progress ring (stage progress on a stage, rally progress otherwise); on the right the stage clock, the countdown, OUT, or the position with its change.</li>
+        <li><b>Expanded:</b> the Lock Screen card's content.</li>
+      </ul>
+    </div>
+    <p class="muted">Everything that ticks (stage clock, countdown, progress bar) uses the system's timer views, so it moves with no pushes. After the stale date the "as of" line says "not updating" instead of showing old numbers as current.</p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Behaviour</div>
+    <h2>How it starts and updates</h2>
+    <div class="card">
+      <h3>Choosing who</h3>
+      <p>On the Competitors page, each followed person is <b>Off</b>, <b>Alerts</b> or <b>Lock Screen</b> (the three-way switch appears only inside the app). Up to 2 can be on the Lock Screen. A Lock Screen pick gets the Live Activity instead of separate alerts; if it doesn't come up within 10 minutes of starting, alerts resume. Settings → <b>Live Activities on this iPhone</b> shows what's running and can start one by hand.</p>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Event for the car</th><th>Push</th></tr></thead>
+      <tbody>
+        <tr><td>Rally day begins with the car in a live slot</td><td>Push-to-start: the activity appears with no need to open the app.</td></tr>
+        <tr><td>Stage time posted, retirement</td><td>Priority 10, with an alert (lights the screen, plays a sound).</td></tr>
+        <tr><td>Starts a stage</td><td>Priority 10; the clock then runs on the phone.</td></tr>
+        <tr><td>Position or gaps moved by other cars' times</td><td>Priority 5, at most once every 3 minutes, carrying the latest state.</td></tr>
+        <tr><td>More than 15 priority-10 pushes in an hour</td><td>Sent at priority 5 without alerts (guards Apple's update budget against bad data).</td></tr>
+        <tr><td>Rally leaves the slot</td><td>End, with the final state.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="muted">Known issue (Dec 2026): the alert on update pushes doesn't light or buzz a locked phone, though the content updates; start pushes do. To re-check on TestFlight at a real rally.</p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Where it lives</div>
+    <ul>
+      <li><code>Shared/RallyActivityViews.swift</code>: the views (Lock Screen, Dynamic Island).</li>
+      <li><code>Shared/GravelTimesActivityAttributes.swift</code>: the data and its wording.</li>
+      <li><code>App/JS/activity.js</code>: works out a car's state with the web app's <code>model.js</code>; the Worker runs the same file for pushes (stage-times <code>worker/src/liveactivity.js</code>).</li>
+      <li><code>App/DesignGallery.swift</code>: <code>graveltimes://gallery</code> in debug builds renders these views with mock states.</li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>
