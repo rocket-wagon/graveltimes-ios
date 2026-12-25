@@ -5,7 +5,13 @@ A native shell around [graveltimes.com](https://www.graveltimes.com) that adds w
 Screen and in the Dynamic Island.
 
 - The main screen *is* the web app (a `WKWebView`), so every existing feature works as is.
-- The ⚡ button opens a native panel: pick a live rally and a car, then **Follow on Lock Screen**.
+- **Per competitor you follow, choose Off / Alerts / Lock Screen** on the web app's Competitors page
+  (the three-way switch appears only inside this app; a browser shows a single Alerts toggle).
+  - **Alerts**: native notifications for each new stage time, penalty or retirement.
+  - **Lock Screen** (up to 2): a Live Activity that starts by itself on rally day (push-to-start) and
+    is updated by push, instead of separate alerts. If it doesn't come up, alerts resume.
+- **Settings → Live Activities on this iPhone** opens a native panel: what's on the Lock Screen, end
+  one, or start one by hand for any car in a live rally. Its **Data source** section is for testing.
 - Positions come from the web app's own scoring code (`model.js`, run in JavaScriptCore), so the
   Lock Screen always agrees with the team page.
 
@@ -15,7 +21,7 @@ Companion to the web app repo, [stage-times](https://github.com/rocket-wagon/sta
 | Path | What |
 |---|---|
 | `project.yml` | XcodeGen project definition. **The `.xcodeproj` is generated from it and not committed.** |
-| `App/` | The app: `GravelTimesApp` (entry), `ContentView` (web view, ⚡ button, deep links), `WebView` (WKWebView + JS bridge), `LiveActivitySheet` (the native panel), `LiveActivityManager` (start/update/end, polling), `LiveFeed` (fetching live files with 304s), `CoreModel` (runs the JS), `AppSettings` (production vs. test data). |
+| `App/` | The app: `GravelTimesApp` (entry), `ContentView` (web view, launch splash, deep links, bridge messages), `WebView` (WKWebView + JS bridge), `SplashView` (animated launch splash, designed in `Design/splash.html`), `WebStore` (Keychain backup of key localStorage values), `PushNotifications` (native alerts, APNs token), `LiveActivitySheet` (the native panel), `LiveActivityManager` (start/update/end, Lock Screen picks, push token registration), `LiveFeed` (fetching live files with 304s), `CoreModel` (runs the JS), `AppSettings` (production vs. test data). |
 | `App/JS/model.js` | **Generated** copy of stage-times `public/js/model.js` (`scripts/sync-model.sh`). Don't edit it here. |
 | `App/JS/activity.js` | Works out one car's Live Activity state with model.js. |
 | `Shared/GravelTimesActivityAttributes.swift` | The Live Activity's data (`ActivityAttributes` + `ContentState`) and its wording, compiled into both targets. |
@@ -57,7 +63,9 @@ open, without push tokens), but builds expire on the phone after 7 days.
    Run (⌘R).
 4. The first time, if the phone says the developer isn't trusted: Settings → General → VPN & Device
    Management → your developer app → Trust.
-5. In the app tap ⚡, pick a rally and a car, then **Follow on Lock Screen**, and lock the phone.
+5. On the Competitors page, follow someone and set them to **Lock Screen** (or **Alerts**), then lock
+   the phone. To start one by hand: Settings → **Live Activities on this iPhone**, under **Follow a car** pick a
+   rally and a car, then **Follow on Lock Screen**.
 
 There's nothing to follow unless a rally is live, so use a replay (next section).
 
@@ -71,7 +79,7 @@ The stage-times repo has a replay server that plays past rallies back as if they
     node tools/replay-server.mjs --archive 2026:olympus_rally_2026 --speed 20
     node server.js --live http://localhost:8799/live/      # the web app, reading the replay
 
-Then in the iPhone app: ⚡ → **Data source** → enter the Mac's IP address (`ipconfig getifaddr en0`)
+Then in the iPhone app: Settings → **Live Activities on this iPhone** → **Data source** → enter the Mac's IP address (`ipconfig getifaddr en0`)
 → **Use replay on this computer**. The web view and the Live Activity both switch to the replay. The
 phone must be on the same Wi-Fi. iOS asks once for **local network** access; allow it. "Back to
 graveltimes.com" switches back.
@@ -84,42 +92,37 @@ Screen: times post, positions change, the on-stage clock runs. Recordings of rea
 gives every car the same positions as the web app.
 
 ## How updates reach the Lock Screen
-**Now (phase 1):** the app checks the car's live file every 15 s **while it's open**, and updates the
-Live Activity itself. iOS suspends an app soon after it leaves the screen. After that, the Lock Screen
-keeps the last state, and its "Updated … ago" line shows how old that is. Opening the app catches up
-at once.
-
-**Next (phase 2): background updates by push.** Live Activities are built to be updated by APNs pushes
-while the app is closed. The pieces:
-- The app already asks ActivityKit for a **push token per activity**. With "Request push tokens" on,
-  it's shown in the ⚡ panel and printed to the Xcode console, ready for a by-hand test with an
-  APNs tool.
-- The **Cloudflare Worker** (stage-times `worker/`) already polls every live file and works out what
-  changed per car for web push. It would also keep a table of Live Activity tokens (`car`, `slot`,
-  `token`), work out the new `ContentState` (it can run `activity.js` the same way, since it already
-  bundles `model.js`), and send an APNs `liveactivity` push to each token.
-- It needs an **APNs auth key** (developer.apple.com → Keys → new key with APNs → a `.p8` file plus
-  its Key ID and your Team ID) stored as Worker secrets. Pushes go to
-  `api.sandbox.push.apple.com` for Xcode builds and `api.push.apple.com` for TestFlight/App Store.
-  The topic is `com.graveltimes.app.push-type.liveactivity`, and the payload is
-  `{"aps":{"timestamp":…,"event":"update","content-state":{…}}}`.
+- **By push (the normal path).** The **Cloudflare Worker** (stage-times `worker/`) is the single poller of
+  the live files. For each change it works out the car's new `ContentState` (it runs `activity.js`, with
+  the same `model.js`) and sends an APNs `liveactivity` push to every registered activity token.
+  Topic `com.graveltimes.app.push-type.liveactivity`; payload `{"aps":{"timestamp":…,"event":"update",
+  "content-state":{…}}}`. Pushes go to `api.sandbox.push.apple.com` for Xcode builds and
+  `api.push.apple.com` for TestFlight / App Store. The APNs key is a Worker secret.
+- **Push-to-start (iOS 17.2+).** The app registers a push-to-start token plus its Lock Screen picks
+  (`/la/start-token`); on rally day the Worker starts the Live Activity with no need to open the app.
+- **While the app is open** it also checks the car's live file every 15 s and updates the activity
+  itself, so an open app catches up at once.
+- **No double alerts.** The app links its activity tokens to its alert token (Worker table `la_quiet`),
+  so this phone gets no plain alert for a car whose Live Activity is running (10-minute grace after a
+  start, so alerts resume if the activity never comes up).
 - `content-state` is decoded with ActivityKit's default decoder, so dates (`updatedAt`, `startedAt`,
   `firstCar`) must be **numbers of seconds since 2001-01-01**, not ISO strings. See the comment in
   `Shared/GravelTimesActivityAttributes.swift`.
-- iOS 17.2+ can also **start** a Live Activity by push (a push-to-start token), e.g. when a followed
-  car's rally begins, with no need to open the app.
+- The panel's **Request push tokens** switch (Data source) shows each activity's token for by-hand tests.
+- Full history and checklist: stage-times `worker/HANDOFF-live-activity-push.md`.
 
 ## Web page ↔ app bridge
-Inside the app, the web page sees `window.GravelTimesNative = { liveActivities: true, version: 1 }`
-and can send:
+Inside the app, the web page sees `window.GravelTimesNative = { liveActivities: true, version: 2, push: true,
+pushPermission, pushToken? }` and can send (`window.webkit.messageHandlers.gravelTimes.postMessage(…)`):
 
-    window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'startLiveActivity', slot: 1, car: '24' })
-    window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'endLiveActivities' })
-    window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'openLiveActivities' })
-
-The web app doesn't use these yet. The natural next step is a "Follow on Lock Screen" button on the
-team page (`#/r/live-N/team/<car>`), shown only when `GravelTimesNative` exists. Until then, the ⚡
-panel suggests the car whose team page is open.
+| Message | What it does |
+|---|---|
+| `{action: 'follows', uids, lockScreen}` | The Lock Screen picks (sent on every page load and change). |
+| `{action: 'requestPush'}` | Asks for notification permission; answered with `window.__gtPush({token, env, permission})`. |
+| `{action: 'ready'}` | The first screen is drawn: ends the launch splash (else it ends after 5 s). |
+| `{action: 'openLiveActivities'}` | Opens the native panel (Settings → Live Activities on this iPhone). |
+| `{action: 'startLiveActivity', slot: 1, car: '24'}` / `{action: 'endLiveActivities'}` | Start one / end all by hand. |
+| `{action: 'store', key, value}` | Sent by the app's own startup script, not the page: keeps the Keychain backup (`WebStore`) of the sync session, follows, settings, alert choices and push registration current, so they survive deleting the app. |
 
 ## Keeping model.js in sync
 `App/JS/model.js` is a copy of stage-times `public/js/model.js`, minus the `export` keywords (it
@@ -130,9 +133,12 @@ runs in JavaScriptCore, which has no ES modules). After scoring changes in stage
     git commit -am "Sync model.js"
 
 ## Known limits
-- Web push (the web app's notifications) doesn't work inside a WKWebView. On this app, notifications
-  will come from the native side (phase 2). The home-screen web app keeps its own.
+- Web push doesn't work inside a WKWebView, so this app's alerts are native (APNs); the home-screen web
+  app keeps web push.
 - Plain-http test servers are allowed only on the local network (`NSAllowsLocalNetworking`).
-- Not on TestFlight/App Store yet. For a release: production APNs, privacy details, screenshots, and
-  App Review's rule against apps that are "just a website" (the Live Activity is the native feature
-  that answers that).
+- On TestFlight, not the App Store. TestFlight builds expire 90 days after upload. For an App Store
+  release: privacy details, screenshots, and App Review's rule against apps that are "just a website"
+  (Live Activities and native alerts are the native features that answer that).
+- Switching between a debug build and TestFlight leaves a dead push-to-start token: delete and reinstall
+  the app (the Keychain backup keeps your settings). Deleting the app also resets developer-profile trust
+  (Settings → General → VPN & Device Management).
