@@ -7,6 +7,7 @@
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'startLiveActivity', slot: 1, car: '24' })
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'endLiveActivities' })
 //   window.webkit.messageHandlers.gravelTimes.postMessage({ action: 'openLiveActivities' })   (the native sheet)
+//   { action: 'store', key, value }: sent by WebStore's startup script, not the page (Keychain backup)
 // The web app doesn't use these yet; it can show a "Follow on Lock Screen" button when GravelTimesNative
 // is defined. Links to other sites (RallySafe map, event websites) open in Safari.
 import SwiftUI
@@ -48,8 +49,10 @@ struct WebView: UIViewRepresentable {
     /// the startup scripts, made again whenever SwiftUI updates the view (notification permission or token
     /// changed): a later page load (a notification tap, a reload) must see the current values, not the ones
     /// from when the web view was created
-    private func installScripts(_ ucc: WKUserContentController) {
+    fileprivate func installScripts(_ ucc: WKUserContentController) {
         ucc.removeAllUserScripts()
+        // the Keychain backup of key localStorage values (WebStore.swift): restore what's missing, report changes
+        ucc.addUserScript(WKUserScript(source: WebStore.shared.script(host: initialURL.host), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // notifications state (PushNotifications.swift) merged in, so push.js knows the permission and token
         ucc.addUserScript(WKUserScript(source: "window.GravelTimesNative = Object.assign({ liveActivities: true, version: 2 }, \(PushNotifications.shared.pageState));",
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -78,7 +81,17 @@ struct WebView: UIViewRepresentable {
         init(_ parent: WebView) { self.parent = parent }
 
         func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
-            if let body = message.body as? [String: Any] { parent.onMessage(body) }
+            guard let body = message.body as? [String: Any] else { return }
+            if body["action"] as? String == "store", let key = body["key"] as? String {
+                // only from the web app itself
+                guard message.frameInfo.isMainFrame,
+                      WebStore.site(message.frameInfo.request.url?.host) == WebStore.site(parent.initialURL.host) else { return }
+                WebStore.shared.set(key, body["value"] as? String)
+                // the next page load must restore the new value (or not restore a removed one)
+                if let ucc = message.webView?.configuration.userContentController { parent.installScripts(ucc) }
+                return
+            }
+            parent.onMessage(body)
         }
 
         // other sites open in Safari; the web app itself (same host) stays here
